@@ -88,6 +88,12 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - `transport` 주입은 라이브 샌드박스의 핵심이다. 앱 코드는 실제 `fetch()` 를 호출하고, 리코더의 fetch 래퍼가 실제로 그 호출을 가로채며, 그 아래에서 가상 서버(`src/sandbox/transport.ts`)가 `setTimeout` 지연 후 진짜 `Response` 를 돌려준다. 따라서 “가짜 로그를 심는” 것이 아니라 SDK의 실제 수집 경로가 동작한다.
 - **입력 합치기**: 같은 필드에 0.8초 이내 연속 입력은 마지막 값으로 합쳐 타이핑 노이즈를 줄인다.
 - `captureState()` 는 동일 스냅샷을 무시하고, 첫 스냅샷은 `initialState` 로 고정(diff 빈 배열), 이후는 `diffSnapshots(prev, next)`.
+- **링 버퍼 (`maxEvents`, 기본 200)**: `pushEvent()` 는 이벤트 수가 `maxEvents` 에 도달하면 가장 오래된 이벤트부터 버려 최근 N개만 유지한다. 상시 켜 둬도 메모리 사용이 일정 상한을 넘지 않는다.
+- **자동 캡처·전송 (`autoReport: { on?, endpoint?, cooldownMs?, onCapture? }`, `auto-report.ts`)**: `on` 기본값 `['error', '5xx', '401']`.
+  - `'error'` — window `error`(uncaught)·`unhandledrejection`, `recordError()`, `Uncaught/Unhandled` 콘솔 오류
+  - `'5xx'` — fetch/XHR 응답 `status ≥ 500` 또는 네트워크 오류(`status === 0`)
+  - `'401'` — `status 401/403`
+  - 신호가 발생하면 `cooldownMs`(기본 10,000ms) 안에서 한 번만 `buildSession()` 스냅샷을 복제해 `tags` 에 `'auto-capture'` 를 붙이고 `onCapture(session)` 을 호출한다. `endpoint` 가 있으면 `sendSession()` 이 `exportSessionJson()` 페이로드를 `navigator.sendBeacon` → 불가 시 `fetch(..., { keepalive: true })` 로 POST 한다. 전송에는 패치 전 원래 fetch 를 사용해 자동 전송 자체가 다시 수집·트리거되지 않게 한다.
 
 ### 4.2 프라이버시 — 수집 시점 마스킹 (`packages/replay-lens-sdk/src/masking.ts`)
 
@@ -167,7 +173,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 키가 없는 기본 모드에서도 “보여 주기용”이 아니라 실제로 쓸 만한 진단이 나와야 하므로, 규칙 신호에서 문장을 조합하는 규칙 기반 작가를 두었다.
 
-- **근본 원인 선택**: `state_mismatch(a)` 가 연결한 실패 요청이 있으면 그 요청(예: 멀티탭 승인 401, 장바구니 409)이 원인. 없으면 규칙 우선순위(인증 → 5xx → 4xx → 중복 → 불일치 → 지연 → 예외)와 이른 시각 순. 예컨대 고향사랑기부 세션은 401 확인 요청이, 구독 갱신 세션은 첫 500이 근본 원인이 된다.
+- **근본 원인 선택**: `state_mismatch(a)` 가 연결한 실패 요청이 있으면 그 요청(예: 멀티탭 승인 401, 장바구니 409)이 원인. 없으면 규칙 우선순위(인증 → 5xx → 4xx → 중복 → 불일치 → 지연 → 예외)와 이른 시각 순. 예컨대 Checkout 세션은 401 확인 요청이, 구독 갱신 세션은 첫 500이 근본 원인이 된다.
 - **CS 3줄**: ① 마지막 클릭 + 원인 요청/상태(한국어 조사까지 계산) ② 규칙별 쉬운 말 원인 상위 3개(불일치는 subtype별 문장) ③ 영향·안내(쓰기 중복일 때만 “중복 결제·환불 확인”, GET 중복은 같은 문장을 쓰지 않음)
 - **headline**: 첫 규칙의 심각 문장 + 나머지 상위 2개 규칙을 연결
 - **재현 스텝**: 클릭(가중치 2)·라우트/입력(1)·탐지 신호(3)를 시간순으로 합치고, 중복 제거 후 10개로 추리며 다시 시간순 정렬. 네트워크 신호는 `[0:13.2] POST /api/... → 401 (120ms) — 인증 실패: …` 형태
@@ -181,9 +187,9 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 키가 없는 기본 모드에서도 **수정 패치·회귀 테스트·GitHub Issue 초안·CS 회신 문안**이 실제로 쓸 만해야 하므로, 산출물도 같은 원칙(규칙 엔진 근거 + 결정론)으로 조합한다.
 
-- **시나리오 플레이북** (`scenario-playbooks.ts`): 세션의 네트워크 호스트(`hometown-love.example`, `admin.wello.example`, `miri-order.example`, `billing.example`, `signup.example`)와 앱 이름 단서로 5개 시나리오를 판별한다. 호스트가 없고 단서도 없는 외부 로그 임포트는 `generic` 으로 둔다(상대 경로 문자열만으로 오판하지 않음).
-  - 고향사랑기부·멀티탭 어드민·미리주문 마켓의 Before 코드는 **`src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드를 그대로** 옮긴 것이고, `scenario-playbooks.test.ts` 가 원본 파일과의 일치를 검증한다(샌드박스 동작을 바꾸지 않고 데모 버그를 재현 코드로 유지).
-  - 구독 갱신·본인인증 세션은 세션에서 관찰된 흐름을 옮긴 참고 핸들러 코드(`src/features/billing/renew-subscription.ts`, `src/features/signup/session.ts`)를 둔다.
+- **시나리오 플레이북** (`scenario-playbooks.ts`): 세션의 네트워크 호스트(`checkout.example`, `admin.console.example`, `cart.example`, `billing.example`, `auth.example`)와 앱 이름 단서로 5개 시나리오(`checkout-payment`, `multitab-admin`, `cart-inventory`, `subscription-billing`, `oauth-callback`)를 판별한다. 호스트가 없고 단서도 없는 외부 로그 임포트는 `generic` 으로 둔다(상대 경로 문자열만으로 오판하지 않음).
+  - Checkout Payment Gateway·Multi-Tab Admin Console·Cart & Inventory의 Before 코드는 **`src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드를 그대로** 옮긴 것이고, `scenario-playbooks.test.ts` 가 원본 파일과의 일치를 검증한다(샌드박스 동작을 바꾸지 않고 데모 버그를 재현 코드로 유지).
+  - Subscription Billing·OAuth / Verification Callback 세션은 세션에서 관찰된 흐름을 옮긴 참고 핸들러 코드(`src/features/billing/renew-subscription.ts`, `src/features/auth/oauth.ts`)를 둔다.
   - 각 플레이북은 `patchTitle/patchReason/before/after/testCode/issuePrefix/labels` 를 갖고, Before/After 코드와 회귀 테스트가 서로의 함수·심볼을 공유해 "패치한 대로 테스트"가 되게 맞춰져 있다.
 - **규칙 기반 범용 템플릿** (`GENERIC_TEMPLATES`): 시나리오가 `generic` 이거나 장애 신호가 없을 때 근본 원인 규칙(`auth_failure`, `server_error`, `client_error`, `duplicate_request`, `state_mismatch`, `network_delay`, `unhandled_error`, `quiet`)별 TypeScript Before/After·Vitest 테스트 템플릿에 **세션의 실제 엔드포인트·메서드·상태코드**를 채워 넣는다. 신호가 없는 세션은 억지 패치 대신 오류 계측 보강(`quiet`)을 제안한다.
 - **Unified Diff** (`createUnifiedDiff`): LCS 기반 줄 diff 로 hunk 헤더(`@@ -a,b +c,d @@`)와 `-`/`+`/공백 줄을 만든다. 서버의 Gemini 응답 보정과 결정론적 폴백 모두 같은 함수로 diff 를 계산해 UI·Markdown·JSON 결과가 일치한다.
@@ -194,17 +200,33 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 - **시계**: `requestAnimationFrame` 으로 실제 경과 × 배속을 누적, `timeRef` 로 드리프트 없이 일시정지·시크·배속 변경 처리. 세션 키가 바뀌면 워크스페이스를 새로 마운트해 상태를 초기화한다.
 - **파생 상태**: `snapshotAt / lastStateEventAt / previousSnapshotBefore` 는 시간 t 이전의 이벤트만 훑어 현재 화면·Diff 를 만든다(세션당 이벤트 수십~수백 개라 선형 스캔으로 충분).
-- **3컬럼 레이아웃(xl 1440px)**: 좌측(당시 화면 + 상태 Diff) / 중앙(세션 헤더 + 스크러버 + 이벤트 타임라인 + 워터폴) / 우측(AI 진단). 1280px 미만·모바일은 세로 스택.
+- **디자인 원칙 — 절제된 Linear/Vercel/Chrome DevTools 스타일**: 색상은 중립 무채색(`canvas #f6f6f7`, `panel #fff`, `ink #18181b`, `line #e4e4e7`)이 기본이고, 의미 색상은 **에러(Muted Red `#b42318`)** 와 **정상(Muted Green `#067647`)** + 경고 amber 최소한만 쓴다. 보라·그라데이션·파스텔 배지·그림자 카드 중첩을 제거하고 패널과 리스트 행은 **1px 구분선(`border-line`)** 으로만 나눈다. 상단 헤더는 `h-12` 한 줄(로고 · 세션 전환 · 직접 장애 내보기 · SDK 연동 · JSON 업로드 · 모드 표시)로 슬림하게 유지한다.
+- **3컬럼 레이아웃(xl 1440px)**: 좌측(당시 화면 + 상태 Diff) / 중앙(스크러버 + 이벤트 타임라인 + 워터폴) / 우측(AI 진단)이 `divide-x` 1px 선으로만 구획된다. 상단 세션 헤더에 제목·메타·세션 JSON 내보내기를 2줄로 압축해 **세션 선택 → 빨간 장애 마커 클릭 → 우측에서 원인·패치 확인** 흐름이 3초 안에 눈에 들어오게 했다. 1280px 미만·모바일은 세로 스택.
 - **마커 레인**: 시간상 가까운 마커(예: 13.15s/13.16s/13.4s)는 x좌표가 겹쳐 클릭을 가로채므로, 가로 간격 4.2% 미만이면 아래 레인으로 내려 배치한다.
-- **상태 색 규칙**: 성공(emerald) / 대기(amber) / 실패(rose) — 규칙 엔진과 같은 `classifyStatusValue` 를 써서 화면 프리뷰·Diff·탐지가 같은 해석을 공유한다.
-- **진단 패널**: 로딩 스켈레톤, `source` 배지(Gemini / 결정론적 폴백), warning, MD/JSON 내보내기 위에 **3개 탭**을 둔다.
-  - `요약·원인`: CS 3줄(복사 버튼), 근본 원인+신뢰도 바, 재현 스텝, 추정 원인(관련 시점 보기 버튼), 권장 액션, 타임라인 하이라이트(클릭 시 해당 이벤트로 점프)
-  - `패치·테스트`: 수정 패치 카드(파일 경로·제목·수정 이유·관련 이벤트 칩 · 색상 구분 Unified Diff · `<details>` Before/After 코드 · **Diff 복사 / After 코드 복사**), 회귀 테스트 카드(프레임워크·파일 경로·제목·요약 · 코드 · **테스트 코드 복사**)
-  - `이슈·CS 회신`: 편집 가능한 GitHub Issue 제목·본문 + **이슈 초안 복사** + **GitHub Issue 새 창으로 열기** 링크(`buildGitHubIssueUrl` 이 `https://github.com/{owner}/{repo}/issues/new?title=…&body=…&labels=…` 를 만들고, 대상 저장소 입력으로 기본 저장소를 바꿀 수 있음 — `owner/repo`·`github.com/owner/repo`·전체 URL 허용) + CS 회신 제목·본문과 **회신 문안 복사**
+- **상태 색 규칙**: 성공(`text-ok`) / 대기(`text-warn`) / 실패(`text-danger`) — 규칙 엔진과 같은 `classifyStatusValue` 를 써서 화면 프리뷰·Diff·탐지가 같은 해석을 공유한다. 타임라인 마커·이벤트 점·워터폴 바도 실패는 Muted Red, 경고성 4xx·지연만 amber 로 제한한다.
+- **진단 패널**: 로딩 스켈레톤, `source` 표시(Gemini / 결정론적 폴백), warning, MD/JSON 내보내기 위에 **3개 탭**을 둔다(밑줄형 탭, 과한 메타 칩 제거).
+  - `요약`: CS 3줄(복사 버튼), 근본 원인+신뢰도 바, 재현 스텝, 추정 원인(관련 시점 보기), 권장 액션, 타임라인 하이라이트(클릭 시 해당 이벤트로 점프)
+  - `수정 패치`: 수정 패치(파일 경로·제목·수정 이유·관련 이벤트 · 색상 구분 Unified Diff · `<details>` Before/After 코드 · **Diff 복사 / After 코드 복사**), 회귀 테스트(프레임워크·파일 경로·제목·요약 · 코드 · **테스트 코드 복사**)
+  - `이슈·CS`: 편집 가능한 GitHub Issue 제목·본문 + **이슈 초안 복사** + **GitHub Issue 새 창으로 열기** 링크(`buildGitHubIssueUrl` 이 `https://github.com/{owner}/{repo}/issues/new?title=…&body=…&labels=…` 를 만들고, 대상 저장소 입력으로 기본 저장소를 바꿀 수 있음 — `owner/repo`·`github.com/owner/repo`·전체 URL 허용) + CS 회신 제목·본문과 **회신 문안 복사**
   - 복사는 `src/lib/clipboard.ts`(Clipboard API + execCommand fallback)를 쓰고 버튼이 잠시 `복사됨`으로 바뀐다.
 - **리포트 내보내기**: Markdown 리포트에 `## 수정 패치 제안(Unified Diff·Before·After)`, `## 회귀 테스트 초안`, `## GitHub Issue 초안`, `## CS 고객 안내 문안` 섹션이 추가되고, JSON 은 `diagnosis` 아래에 같은 `fixPatch`·`regressionTest`·`issueDraft`·`csReply` 를 그대로 담는다.
-- **라이브러리**: 카드마다 탐지 결과를 미리 계산해 규칙 칩과 치명 건수를 보여준다(세션을 열기 전에 이미 “무엇이 터졌는지” 요약).
+- **라이브러리**: 카드 그리드 대신 1px 구분선의 세션 리스트(앱·제목·제보 문장·탐지 규칙·시간)로 정리해 한눈에 훑을 수 있고, 각 행은 탐지 결과를 미리 계산해 보여준다(세션을 열기 전에 이미 “무엇이 터졌는지” 요약).
 - **업로드**: `window` 드래그 이벤트로 전체 화면 드롭 오버레이 + 숨은 파일 입력. 드롭과 파일 선택이 같은 `handleFile → handleImportedText` 핸들러를 쓴다.
+- **라이브 샌드박스 UI**: 왼쪽 패널(시나리오·재현 순서·제어)과 오른쪽 미니 앱을 1px 선으로 구분하고, 제어부에 **‘장애 발생 시 자동 캡처’** 토글(기본 켜짐)을 둔다. 녹화 중 `autoReport` 트리거가 발생하면 배너(`자동 캡처됨 · 이벤트 N개 · 시각`)와 **‘리플레이 열기’** 버튼이 나타나 수동 녹화 중지 없이도 캡처 세션으로 바로 전환한다.
+
+### 7.1 SDK 자동 캡처 흐름 (앱 반영)
+
+```
+[recorder.start()]
+   ├─ fetch/XHR 5xx·401/403 ──► maybeAutoCapture('5xx' | '401')
+   ├─ window error / unhandledrejection / recordError ──► maybeAutoCapture('error')
+   │        │ 쿨다운(cooldownMs) 통과 시
+   │        ▼
+   │  buildSession() 스냅샷 + tags 'auto-capture'
+   │        ├─ onCapture(session)  → 샌드박스 배너·앱 내 토스트·백그라운드 처리
+   │        └─ endpoint 있으면 sendSession() → navigator.sendBeacon → fetch keepalive
+   └─ 링 버퍼(maxEvents=200)로 최근 컨텍스트만 유지
+```
 
 ## 8. 주요 트레이드오프
 
@@ -215,9 +237,9 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 5. **업로드 로그 배열은 “최선 노력 변환”** — `timestamp`와 `level`(또는 `method+url`)이 없으면 무엇을 시점으로 삼을지 알 수 없어 명확한 오류를 반환한다. 클릭·스냅샷이 없는 로그는 네트워크·콘솔 규칙만 돌고, 상태 불일치는 신호가 없으면 생기지 않는다.
 6. **Zod + 폴백 체인** — Gemini 응답이 스키마를 어기면(예: CS 요약이 2줄) 억지로 채우지 않고 결정론적 폴백으로 간다. 사용자에게는 `warning`으로 이유를 보여 준다. 4줄 이상은 잘라 쓸 수 있는 초과 정보라 앞 3줄만 사용한다.
 7. **서버 상태 없음** — Pages Function은 들어온 세션을 처리해 바로 잊는다. 저장·계정·요금 문제가 없고, 세션 데이터가 서버에 남지 않는다. 대신 이력 관리·공유 링크는 범위 밖이다.
-8. **테스트 전략** — SDK·탐지기·폴백은 jsdom 단위 테스트(72개)로, 실제 브라우저 흐름(라이브 녹화→리플레이→진단, 다운로드, 업로드, 모바일, 콘솔 오류 0건)은 Playwright 스크립트로 검증한다. 라이브 샌드박스는 실제 시간 지연(0.3~2.9초)을 쓰므로 단위 테스트 대신 E2E에서 검증한다.
+8. **테스트 전략** — SDK·탐지기·폴백은 jsdom 단위 테스트(121개)로, 실제 브라우저 흐름(라이브 녹화→리플레이→진단, 자동 캡처, 다운로드, 업로드, 모바일, 콘솔 오류 0건)은 Playwright 스크립트(61개 체크)로 검증한다. 라이브 샌드박스는 실제 시간 지연(0.3~2.9초)을 쓰므로 단위 테스트 대신 E2E에서 검증한다.
 9. **Node 22.14에서 jsdom `^29.1.1` 고정** — 현재 실행 환경 호환성 때문에 devDependency 버전을 고정했다.
-10. **수정 패치는 "제안"이고 적용은 사람이 한다** — 자동으로 코드를 고치지 않는다. Before/After 와 계산된 Unified Diff, 관련 이벤트, 결정론적 회귀 테스트를 함께 보여 주어 적용 전에 검토하게 한다. 시나리오 3종의 Before 코드는 데모 재현을 위해 샌드박스에 일부러 남긴 버그 코드를 그대로 문맥으로 쓰고, 실제 수정 예시는 After 코드로 보여 준다.
+10. **수정 패치는 "제안"이고 적용은 사람이 한다** — 자동으로 코드를 고치지 않는다. Before/After 와 계산된 Unified Diff, 관련 이벤트, 결정론적 회귀 테스트를 함께 보여 주어 적용 전에 검토하게 한다. 시나리오 3종(Checkout·멀티탭 어드민·장바구니)의 Before 코드는 데모 재현을 위해 샌드박스에 일부러 남긴 버그 코드를 그대로 문맥으로 쓰고, 실제 수정 예시는 After 코드로 보여 준다.
 11. **GitHub Issue 링크는 새 창으로만 연다** — 토큰·권한 없이 `issues/new?...` URL 로 열기만 하므로 이슈 생성 권한을 앱에 위임하지 않는다. 기본 대상 저장소는 이 프로젝트 저장소이고 입력창에서 외부 저장소로 바꿀 수 있다.
 
 ## 9. 한계와 다음 단계

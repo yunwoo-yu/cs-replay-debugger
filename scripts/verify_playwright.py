@@ -12,8 +12,8 @@ ReplayLens 브라우저 E2E 검증 + 스크린샷 촬영 스크립트.
   3) 세션 열기 → 리플레이 워크스페이스 + 결정론적 AI 진단 + 마커 점프
   3-2) AI 진단 탭(요약·원인 | 패치·테스트 | 이슈·CS 회신): 수정 패치 Diff·회귀 테스트·원클릭 복사 ·
        GitHub Issue 초안 복사/대상 저장소 URL 입력/새 창 링크(issues/new?title=...&body=...) · CS 회신 문안 복사
-  4) 라이브 샌드박스 3종(고향사랑기부·멀티탭 어드민·장바구니): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
-     + 라이브 세션도 실제 샌드박스 핸들러 코드 기준 패치·테스트 생성
+  4) 라이브 샌드박스 3종(Checkout 결제 플로우·멀티탭 어드민·장바구니 주문): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
+     + 라이브 세션도 실제 샌드박스 핸들러 코드 기준 패치·테스트 생성 + 장애 발생 시 자동 캡처(autoReport) 토글·배너·전환
   5) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단
   6) SDK 모달의 '세션 JSON 업로드' 버튼 → 파일 선택 → 리플레이·진단 연결
   7) 리포트 Markdown/JSON 내보내기(다운로드) 동작 — 수정 패치·회귀 테스트·이슈 초안·CS 문안 포함
@@ -111,12 +111,15 @@ with sync_playwright() as p:
     page.locator("[data-testid='sdk-integration-button']").click()
     page.wait_for_selector("[data-testid='sdk-modal']", timeout=4000)
     sdk_snippet_text = page.locator("[data-testid='sdk-snippet']").inner_text()
+    manual_snippet_text = page.locator("[data-testid='sdk-manual-snippet']").text_content() or ""
     check(
-        "SDK 연동 모달 열림 + 3줄 연동 코드 표시",
+        "SDK 연동 모달 열림 + 자동 전송 모드(권장) 스니펫 표시",
         page.get_by_text("내 앱에 SDK 붙이기").count() >= 1
         and "createSessionRecorder" in sdk_snippet_text
         and "recorder.start()" in sdk_snippet_text
-        and "downloadSessionJson(recorder.stop())" in sdk_snippet_text,
+        and "autoReport" in sdk_snippet_text
+        and "endpoint: '/api/sessions'" in sdk_snippet_text
+        and "downloadSessionJson(recorder.stop())" in manual_snippet_text,
     )
     check("SDK 모달에 세션 JSON 업로드 버튼 연결", page.locator("[data-testid='sdk-upload-button']").count() == 1)
     page.screenshot(path=os.path.join(OUT, "09-sdk-modal.png"))
@@ -129,7 +132,7 @@ with sync_playwright() as p:
     )
     check(
         "SDK 연동 코드 원클릭 복사",
-        "복사됨" in copy_label and "createSessionRecorder" in clipboard_text and "downloadSessionJson" in clipboard_text,
+        "복사됨" in copy_label and "createSessionRecorder" in clipboard_text and "autoReport" in clipboard_text and "endpoint: '/api/sessions'" in clipboard_text,
         f"label={copy_label.strip()!r} clipboard_len={len(clipboard_text)}",
     )
     page.locator("[data-testid='sdk-modal-close']").click()
@@ -141,7 +144,7 @@ with sync_playwright() as p:
     page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
     wait_diagnosis(page)
     title = page.locator("[data-testid='session-title']").inner_text()
-    check("세션1 열기", "외부 납부 복귀" in title, title)
+    check("세션1 열기", "외부 PG 결제 복귀" in title, title)
     markers = marker_labels(page)
     check("세션1 규칙 엔진 마커 7개", len(markers) == 7, f"markers={len(markers)}")
     headline = page.locator("[data-testid='diagnosis-headline']").inner_text()
@@ -161,13 +164,13 @@ with sync_playwright() as p:
     check(
         "패치·테스트 탭: 실제 샌드박스 핸들러 기준 Unified Diff",
         "--- a/src/sandbox/SandboxRuntime.tsx" in patch_text
-        and "+export async function confirmDonationAfterReturn(" in patch_text
+        and "+export async function confirmOrderAfterReturn(" in patch_text
         and "src/sandbox/SandboxRuntime.tsx" in page.locator("[data-testid='fix-patch-file']").inner_text(),
     )
     test_text = page.locator("[data-testid='regression-test-code']").inner_text()
     check(
         "회귀 테스트 탭: Vitest 스니펫",
-        "describe(" in test_text and "expect(" in test_text and "confirmDonationAfterReturn" in test_text,
+        "describe(" in test_text and "expect(" in test_text and "confirmOrderAfterReturn" in test_text,
     )
     page.locator("[data-testid='copy-fix-patch']").click()
     page.wait_for_timeout(220)
@@ -176,7 +179,7 @@ with sync_playwright() as p:
         "수정 패치 원클릭 복사",
         "복사됨" in page.locator("[data-testid='copy-fix-patch']").inner_text()
         and "--- a/src/sandbox/SandboxRuntime.tsx" in fix_clip
-        and "+export async function confirmDonationAfterReturn(" in fix_clip,
+        and "+export async function confirmOrderAfterReturn(" in fix_clip,
         f"clipboard_len={len(fix_clip)}",
     )
     page.locator("[data-testid='copy-regression-test']").click()
@@ -201,7 +204,7 @@ with sync_playwright() as p:
     issue_href = page.locator("[data-testid='open-github-issue']").get_attribute("href") or ""
     check(
         "이슈 초안 + GitHub Issue 새 창 링크(issues/new?title&body&labels)",
-        issue_title.startswith("[결제·납부]")
+        issue_title.startswith("[결제·PG]")
         and "/issues/new?title=" in issue_href
         and "body=" in issue_href
         and "labels=" in issue_href
@@ -221,7 +224,7 @@ with sync_playwright() as p:
     check(
         "이슈 초안 원클릭 복사",
         "복사됨" in page.locator("[data-testid='copy-issue-draft']").inner_text()
-        and "[결제·납부]" in issue_clip
+        and "[결제·PG]" in issue_clip
         and "## 요약" in issue_clip,
         f"clipboard_len={len(issue_clip)}",
     )
@@ -265,14 +268,15 @@ with sync_playwright() as p:
     else:
         check("상태 불일치 칩 존재", False)
 
-    # 3) 라이브 샌드박스 — 고향사랑기부 -------------------------------------
+    # 3) 라이브 샌드박스 — Checkout 결제 플로우 -------------------------------------
     page.get_by_role("button", name="직접 장애 내보기").click()
     page.wait_for_timeout(300)
 
-    run_sandbox_auto(page, "고향사랑기부", "[data-sandbox-screen='done']")
+    run_sandbox_auto(page, "Checkout 결제 플로우", "[data-sandbox-screen='done']")
     rec_badge = page.locator("header span").filter(has_text=re.compile("^REC ")).first.inner_text()
-    check("고향사랑기부 라이브 녹화 진행", "REC" in rec_badge and "이벤트" in rec_badge, rec_badge)
-    check("가상 PG→401→재시도→중복 접수 화면 도달", "200,000원" in page.locator("[data-testid='sandbox-app']").inner_text())
+    check("Checkout 라이브 녹화 진행", "REC" in rec_badge and "이벤트" in rec_badge, rec_badge)
+    check("가상 PG→401→재시도→중복 접수 화면 도달", "98,000원" in page.locator("[data-testid='sandbox-app']").inner_text())
+    check("장애 발생 시 자동 캡처 배너 표시", page.locator("[data-testid='sandbox-auto-captured']").count() == 1)
     page.screenshot(path=os.path.join(OUT, "05-sandbox-recording.png"))
 
     stop_and_open_replay(page)
@@ -300,7 +304,7 @@ with sync_playwright() as p:
     live_test_text = page.locator("[data-testid='regression-test-code']").inner_text()
     check(
         "라이브 세션: 실제 샌드박스 핸들러 기준 패치·테스트 생성",
-        "confirmDonationAfterReturn" in live_patch_text and "confirmDonationAfterReturn" in live_test_text,
+        "confirmOrderAfterReturn" in live_patch_text and "confirmOrderAfterReturn" in live_test_text,
     )
     page.locator("[data-testid='tab-summary']").click()
     page.wait_for_selector("[data-testid='diagnosis-headline']", timeout=4000)
@@ -361,7 +365,7 @@ with sync_playwright() as p:
     # 5) 라이브 샌드박스 — 장바구니 사전 주문서 ----------------------------
     page.get_by_role("button", name="직접 장애 내보기").click()
     page.wait_for_timeout(300)
-    run_sandbox_auto(page, "미리주문 마켓", None, done_text="결제 완료")
+    run_sandbox_auto(page, "장바구니 주문", None, done_text="결제 완료")
     stop_and_open_replay(page)
     cart_markers = " ".join(marker_labels(page))
     for expected, needle in [
@@ -374,6 +378,28 @@ with sync_playwright() as p:
     ]:
         check(f"장바구니 라이브 탐지: {expected}", needle in cart_markers)
     dismiss_notice(page)
+
+
+    # 5-2) 자동 캡처(autoReport): 수동 중지 없이 장애 순간 자동 캡처 → 알림 → 리플레이 전환 --------
+    page.get_by_role("button", name="직접 장애 내보기").click()
+    page.wait_for_timeout(300)
+    check("샌드박스: 장애 발생 시 자동 캡처 토글 기본 켜짐", page.locator("[data-testid='sandbox-auto-capture']").is_checked())
+    page.locator("[data-testid='sandbox-start']").click()
+    page.wait_for_timeout(250)
+    page.locator("[data-testid='sandbox-auto']").click()
+    page.wait_for_selector("[data-testid='sandbox-auto-captured']", timeout=30000)
+    auto_capture_text = page.locator("[data-testid='sandbox-auto-captured']").inner_text()
+    check("자동 캡처 배너 표시(수동 중지 없이 캡처)", "자동 캡처됨" in auto_capture_text and "리플레이 열기" in auto_capture_text, auto_capture_text.replace("\n", " "))
+    page.screenshot(path=os.path.join(OUT, "12-auto-capture.png"))
+    page.locator("[data-testid='sandbox-open-auto-capture']").click()
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+    auto_markers = " ".join(marker_labels(page))
+    check("자동 캡처 세션 → 리플레이 전환 + 401 마커", "인증 실패 (401)" in auto_markers, f"markers={len(marker_labels(page))}")
+    check("자동 캡처 세션 진단 생성", len(page.locator("[data-testid='diagnosis-headline']").inner_text()) > 10, page.locator("[data-testid='diagnosis-headline']").inner_text())
+    dismiss_notice(page)
+    page.wait_for_timeout(250)
+    page.screenshot(path=os.path.join(OUT, "13-auto-capture-replay.png"))
 
     # 6) 외부 JSON 로그 업로드 (드래그&드롭과 같은 핸들러) -------------------
     page.get_by_role("button", name="장애 세션 라이브러리").click()

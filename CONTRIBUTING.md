@@ -44,7 +44,7 @@ pip install playwright && playwright install chromium
 python3 scripts/verify_playwright.py
 ```
 
-`scripts/verify_playwright.py`는 라이브러리 → SDK 연동 모달(열기·코드 복사·닫기) → 세션 리플레이·마커 점프 → 라이브 샌드박스 3종 → 리포트·세션 다운로드 → 외부 로그 업로드 → SDK 모달 업로드 연결 → 모바일 레이아웃까지 확인하고, 콘솔 에러 0건 · pageerror 0건을 검증한 뒤 `docs/screenshots/`를 다시 촬영합니다. 화면을 바꾸지 않았다면 스크린샷 변경은 커밋하지 않아도 됩니다.
+`scripts/verify_playwright.py`는 라이브러리 → SDK 연동 모달(열기·자동 전송 모드 코드 복사·닫기) → 세션 리플레이·마커 점프 → 라이브 샌드박스 3종 + 장애 순간 자동 캡처(autoReport) → 리포트·세션 다운로드 → 외부 로그 업로드 → SDK 모달 업로드 연결 → 모바일 레이아웃까지 확인하고, 콘솔 에러 0건 · pageerror 0건을 검증한 뒤 `docs/screenshots/`를 다시 촬영합니다. 화면을 바꾸지 않았다면 스크린샷 변경은 커밋하지 않아도 됩니다.
 
 ## 2. 프로젝트 구조
 

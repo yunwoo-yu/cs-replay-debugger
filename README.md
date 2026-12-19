@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![Zero-dependency SDK](https://img.shields.io/badge/SDK-zero--dependency-22c55e.svg)](packages/replay-lens-sdk)
-[![Tests](https://img.shields.io/badge/tests-115%20passing-brightgreen.svg)](#-로컬-실행--테스트)
-[![E2E](https://img.shields.io/badge/E2E-Playwright%2056%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
+[![Tests](https://img.shields.io/badge/tests-121%20passing-brightgreen.svg)](#-로컬-실행--테스트)
+[![E2E](https://img.shields.io/badge/E2E-Playwright%2061%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
 [![AI](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-8E75B2?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
 
 [⚡ 1분 Quickstart](#-1분-quickstart) · [📦 SDK](#-독립-sdk-replay-lens-sdk) · [🧠 핵심 기능](#-핵심-기능) · [🚀 Self-hosting](#-self-hosting) · [🧩 탐지 규칙 커스터마이징](#-탐지-규칙-커스터마이징) · [🤝 Contributing](CONTRIBUTING.md)
@@ -20,7 +20,8 @@
 웹앱에 가벼운 **브라우저 리코더 SDK**를 붙여 클릭·입력(민감정보 자동 마스킹)·API 요청/응답·콘솔 오류·화면 상태 Diff를 기록하고, **결정론적 규칙 엔진**이 401/5xx·중복 요청·지연·상태 불일치·Unhandled Error를 먼저 확정한 뒤, **Gemini 2.5 Flash(무료 티어) 구조화 출력**이 비개발자 말로 원인을 풀어 주고 **수정 패치·회귀 테스트·GitHub Issue 초안·CS 회신 문안**까지 제안합니다. API 키가 없어도 규칙 엔진과 시나리오별 실제 코드 컨텍스트 기반의 **결정론적 폴백**으로 모든 기능이 오류 없이 동작합니다.
 
 - **독립 SDK 패키지 제공**: [`packages/replay-lens-sdk`](packages/replay-lens-sdk) — React·프레임워크 의존성 0개인 순수 TypeScript 모듈 (ESM + `.d.ts`)
-- **로그인 없이 바로 체험**: 사전 녹화된 실무 장애 세션 5종 + 앱 안의 **라이브 샌드박스**(‘직접 장애 내보기’) 3종
+- **로그인 없이 바로 체험**: 사전 녹화된 보편적 웹 서비스 장애 세션 5종 + 앱 안의 **라이브 샌드박스**(‘직접 장애 내보기’) 3종
+- **장애 순간 자동 캡처·전송**: SDK `autoReport` + `maxEvents` 링 버퍼로 unhandled error·5xx·401이 터지는 순간 최근 이벤트를 자동 캡처해 `sendBeacon` → `fetch keepalive`로 전송 (쿨다운으로 중복 폭주 방지)
 - **가짜 데모 금지**: 라이브 샌드박스에서 직접 클릭·입력하면 실제 SDK가 그 순간의 `fetch`·클릭·입력·상태 Diff·콘솔 오류를 실시간 녹화 → 즉시 리플레이·AI 진단으로 전환
 - **운영 비용 0원**: Cloudflare Pages(정적 + Pages Functions) 또는 Docker/Node + Gemini Flash 무료 티어. 서버 DB·로그 저장소 없음(세션은 브라우저 메모리에서만 처리)
 
@@ -38,13 +39,17 @@
 | --- | --- |
 | ![샌드박스 녹화](docs/screenshots/05-sandbox-recording.png) | ![라이브 리플레이 진단](docs/screenshots/06-live-replay-diagnosis.png) |
 
-| 헤더 ‘SDK 연동’ 모달 — 3줄 연동 코드 원클릭 복사 | 모바일 라이브러리 · 리플레이 |
+| 헤더 ‘SDK 연동’ 모달 — 자동 전송 모드(권장) 코드 원클릭 복사 | 모바일 라이브러리 · 리플레이 |
 | --- | --- |
 | ![SDK 연동 모달](docs/screenshots/09-sdk-modal.png) | ![모바일 라이브러리](docs/screenshots/07-mobile-library.png) · ![모바일 리플레이](docs/screenshots/08-mobile-replay.png) |
 
-| AI 진단 ‘패치·테스트’ 탭 — 실제 핸들러 기준 Unified Diff · 회귀 테스트 | AI 진단 ‘이슈·CS 회신’ 탭 — GitHub Issue 초안 · CS 안내 문안 |
+| AI 진단 ‘수정 패치’ 탭 — 실제 핸들러 기준 Unified Diff · 회귀 테스트 | AI 진단 ‘이슈·CS’ 탭 — GitHub Issue 초안 · CS 안내 문안 |
 | --- | --- |
 | ![수정 패치·회귀 테스트 탭](docs/screenshots/10-patch-test-tab.png) | ![이슈·CS 회신 탭](docs/screenshots/11-issue-cs-tab.png) |
+
+| 라이브 샌드박스 — 장애 순간 자동 캡처 배너(autoReport) | 자동 캡처된 세션을 바로 리플레이·진단 |
+| --- | --- |
+| ![자동 캡처](docs/screenshots/12-auto-capture.png) | ![자동 캡처 리플레이](docs/screenshots/13-auto-capture-replay.png) |
 
 > 모든 업체명·계정·주문번호는 허구이며, 비밀번호·토큰·전화번호 등 민감값은 리코더 단계에서 `[REDACTED]`로 마스킹되어 저장됩니다.
 
@@ -52,7 +57,7 @@
 
 ## ⚡ 1분 Quickstart
 
-### 1. 내 앱에 SDK 붙이기 — 3줄 연동
+### 1. 내 앱에 SDK 붙이기 — 자동 전송 모드 (권장)
 
 ```bash
 # 이 저장소에서 SDK 패키지 빌드 후 내 프로젝트에 로컬 패키지로 설치
@@ -61,16 +66,35 @@ npm install ./packages/replay-lens-sdk
 ```
 
 ```ts
+import { createSessionRecorder } from 'replay-lens-sdk';
+
+const recorder = createSessionRecorder({
+  appName: 'My App',
+  maxEvents: 200,                          // 최근 200개 이벤트만 링 버퍼로 유지
+  autoReport: {
+    on: ['error', '5xx', '401'],            // 장애 순간 자동 캡처
+    endpoint: '/api/sessions',              // sendBeacon → fetch keepalive 자동 전송
+    cooldownMs: 10000,                      // 중복 폭주 방지
+    onCapture: (session) => console.info('자동 캡처됨', session.id),
+  },
+});
+recorder.start();                          // 클릭·입력·fetch/XHR·콘솔·라우트·오류 수집
+```
+
+- **자동 캡처·전송(권장)**: `autoReport.on` 은 `'error'`(uncaught error·unhandledrejection), `'5xx'`(HTTP 5xx·네트워크 오류), `'401'`(401/403)을 받습니다. 신호가 터지면 `cooldownMs` 안에서 한 번만 최근 링 버퍼 컨텍스트를 통째로 스냅샷해 `onCapture`로 넘기고, `endpoint`가 있으면 `navigator.sendBeacon` 우선 · 불가 시 `fetch(keepalive: true)`로 POST합니다. 캡처 세션에는 `auto-capture` 태그가 붙습니다.
+- `packages/replay-lens-sdk`는 **런타임 의존성 0개**인 순수 TypeScript 모듈입니다. React·Zod·앱 코드와 무관하게 어떤 프레임워크/바닐라 JS 앱에도 붙일 수 있습니다.
+- 앱을 열면 헤더의 **`SDK 연동`** 버튼에서 같은 코드를 원클릭 복사하고 세션 JSON 업로드로 바로 연결할 수 있습니다.
+
+**수동 다운로드 방식 (보조)**
+
+```ts
 import { createSessionRecorder, downloadSessionJson } from 'replay-lens-sdk';
 
 const recorder = createSessionRecorder({ appName: 'My App' });
-recorder.start();                       // 1) 녹화 시작 — 클릭·입력·fetch/XHR·콘솔·라우트·오류 수집
+recorder.start();
 // ... 문제 상황 재현 ...
-downloadSessionJson(recorder.stop());   // 2) stop() 후 JSON 다운로드 → 3) ReplayLens에 업로드
+downloadSessionJson(recorder.stop());       // 수동 다운로드 → ReplayLens에 업로드
 ```
-
-- `packages/replay-lens-sdk`는 **런타임 의존성 0개**인 순수 TypeScript 모듈입니다. React·Zod·앱 코드와 무관하게 어떤 프레임워크/바닐라 JS 앱에도 붙일 수 있습니다.
-- 앱을 열면 헤더의 **`SDK 연동`** 버튼에서 같은 코드를 원클릭 복사하고 세션 JSON 업로드로 바로 연결할 수 있습니다.
 
 ### 2. 세션 JSON 내보내기
 
@@ -102,6 +126,7 @@ npm test                 # SDK 단위 테스트 포함 (Vitest)
 | `recorder.snapshot()` / `recorder.subscribe(fn)` | 현재 세션 스냅샷 / 새 이벤트마다 콜백 수신 |
 | `recorder.captureState(snapshot)` | 앱이 넘긴 화면 상태(`UiSnapshot`)의 Diff를 기록 |
 | `recorder.navigate(path)` / `recorder.recordError(error)` | SPA 라우트 / 사용자 정의 오류 기록 |
+| `sendSession(session, endpoint, options?)` | `navigator.sendBeacon` → `fetch(keepalive)`으로 세션 JSON 자동 전송 |
 | `maskSensitiveValue(value)` | 민감 키를 재귀적으로 `[REDACTED]` 처리 (`maskValue`는 별칭) |
 | `sanitizeBody(text)` / `stripSensitiveQuery(url)` | 요청·응답 본문 / URL 쿼리스트링 마스킹 |
 | `exportSessionJson(session)` | ReplayLens 업로드용 JSON 문자열 |
@@ -120,7 +145,7 @@ recorder.captureState({
 recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read properties of undefined' });
 ```
 
-**수집 항목**: `window.fetch` / `XMLHttpRequest`(메서드·URL·상태코드·소요시간·요청/응답 본문 2KB 컷) · `console.error/warn` · `uncaught error` / `unhandledrejection` · 클릭·입력(민감 필드는 `[REDACTED]`) · SPA 라우트(`pushState`/`replaceState`/`popstate`) · `captureState` 화면 스냅샷 Diff. 자세한 옵션·마스킹 규칙은 [SDK README](packages/replay-lens-sdk/README.md)를 참고하세요.
+**수집 항목**: `window.fetch` / `XMLHttpRequest`(메서드·URL·상태코드·소요시간·요청/응답 본문 2KB 컷) · `console.error/warn` · `uncaught error` / `unhandledrejection` · 클릭·입력(민감 필드는 `[REDACTED]`) · SPA 라우트(`pushState`/`replaceState`/`popstate`) · `captureState` 화면 스냅샷 Diff. 이벤트는 기본 **200개 링 버퍼**(`maxEvents`)로 유지되며, `autoReport`를 켜면 장애 신호(`error`·`5xx`·`401`) 순간 최근 버퍼를 자동 캡처·전송합니다. 자세한 옵션·마스킹 규칙은 [SDK README](packages/replay-lens-sdk/README.md)를 참고하세요.
 
 ---
 
@@ -131,17 +156,20 @@ recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read proper
    - `console.error/warn`, `window`의 `error`(uncaught)·`unhandledrejection` 수집
    - 클릭(캡처 단계, `data-track`/`aria-label`/텍스트 라벨)·입력(`type=password`·`data-sensitive`·이름 패턴이면 값 `[REDACTED]`)·SPA 라우트(`history.pushState`/`popstate`)
    - 화면 상태 스냅샷 Diff(`captureState` — 화면·경로·필드·토스트/배너 플래그)
+   - **링 버퍼 (`maxEvents`, 기본 200)** — 평상시 메모리 폭주 없이 최근 N개 이벤트만 유지
+   - **자동 캡처·전송 (`autoReport`)** — `on: ['error', '5xx', '401']` 신호가 터지면 `cooldownMs` 쿨다운을 두고 최근 버퍼 컨텍스트를 자동 스냅샷 → `onCapture(session)` 호출 + `endpoint`가 있으면 `sendSession()`(`navigator.sendBeacon` → `fetch keepalive`)으로 자동 전송
    - `stop()` 시 원래 `fetch`·XHR·console·리스너를 **모두 복원**하고 순수 JSON `Session`을 반환. 모든 훅은 try/catch로 감싸 앱 동작을 깨지 않음
    - 선택적 `transport` 주입 — 라이브 샌드박스에서는 진짜 `fetch()` 호출이 가상 네트워크(지연·상태코드·본문)로 흐르므로, SDK의 수집 경로가 가짜 로그 없이 실제로 동작
 2. **뷰어 내 ‘내 앱에 SDK 붙이기’ 모달 (`src/components/SdkModal.tsx`)**
-   - 헤더 **`SDK 연동`** 버튼 → 패키지 빌드·설치 안내, 3줄 연동 코드 **원클릭 복사**, **세션 JSON 업로드** 버튼으로 파일 선택 창까지 바로 연결
+   - 헤더 **`SDK 연동`** 버튼 → 패키지 빌드·설치 안내, **자동 전송 모드(권장)** 스니펫(`autoReport: { on: ['error', '5xx', '401'], endpoint: '/api/sessions' }`) **원클릭 복사**, 수동 다운로드 방식은 `<details>` 보조 옵션으로 제공, **세션 JSON 업로드** 버튼으로 파일 선택 창까지 바로 연결
 3. **라이브 샌드박스 — ‘직접 장애 내보기’ (`src/sandbox/`)**
-   - ① 고향사랑기부: 외부 결제창 복귀 후 401 토큰 만료 → 완료 미반영 → 연타로 중복 납부·500·Unhandled Rejection
-   - ② 웰로·웰로비즈 멀티탭 어드민: 다른 탭 로그인으로 쿠키 덮어쓰기 → 승인 401인데 화면엔 “승인 완료” → `/api/me` 401 2연타·Unhandled Rejection
-   - ③ 미리주문 마켓: 사전 주문서 만료(410) → 자동 재발급 → 재고 부족(409, 2.4초 지연) → 화면엔 “결제 완료”·Uncaught TypeError, 연타 시 중복 요청·504
+   - ① Checkout 결제 플로우: 외부 PG 복귀 후 401 토큰 만료 → 완료 미반영 → 연타로 중복 결제·500·Unhandled Rejection
+   - ② 멀티탭 어드민: 다른 탭 로그인으로 쿠키 덮어쓰기 → 승인 401인데 화면엔 “승인 완료” → `/api/me` 401 2연타·Unhandled Rejection
+   - ③ 장바구니 주문: 주문서 만료(410) → 자동 재발급 → 재고 부족(409, 2.4초 지연) → 화면엔 “결제 완료”·Uncaught TypeError, 연타 시 중복 요청·504
+   - **‘장애 발생 시 자동 캡처’ 토글**(기본 켜짐) — 녹화 중 error·5xx·401이 터지면 수동 중지 없이 자동 캡처 배너가 뜨고 **“리플레이 열기”** 로 바로 전환
    - 버튼을 직접 눌러도 되고, **“자동으로 이 장애를 재현하기”** 로 같은 DOM 클릭·입력을 자동 재생할 수도 있음
-4. **사전 녹화된 실무 장애 세션 5종 (`src/data/sessions.ts`)**
-   - 고향사랑기부 / 멀티탭 어드민 / 장바구니 사전 주문서 / 정기 구독 갱신(5xx 재시도 폭주) / 휴대폰 본인인증(콜백 누락·폴링·504)
+4. **사전 녹화된 보편적 장애 세션 5종 (`src/data/sessions.ts`)**
+   - Checkout Payment Gateway(외부 PG 복귀 401·중복 결제) / Multi-Tab Admin Console(멀티탭 쿠키 덮어쓰기) / Cart & Inventory(주문서 만료·재고 부족) / Subscription Billing(5xx 재시도 폭주) / OAuth / Verification Callback(콜백 누락·폴링 504)
    - 각 세션은 14~32개 이벤트(클릭·입력·라우트·네트워크·콘솔·오류·상태 Diff)와 실제 제보 문장으로 구성
 5. **외부 JSON 로그 업로드 (드래그&드롭 / 파일 선택 / 예시 열기)**
    - ReplayLens 세션 내보내기 파일 그대로 복원(round-trip)
@@ -169,22 +197,24 @@ recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read proper
    - **실제 코드 컨텍스트**: 사전 세션 5종·라이브 샌드박스 3종의 장애와 연결된 실제 핸들러/클라이언트 코드 스니펫(`src/lib/scenario-playbooks.ts` — 샌드박스 3종은 `src/sandbox/SandboxRuntime.tsx` 원본 핸들러)을 프롬프트에 함께 넣어 일반론이 아닌 실제 코드 기준 패치를 제안
    - 모델이 없는 `eventId`를 지어내면 `timelineHighlights`·`suspectedCauses`·`fixPatch`·`regressionTest`의 관련 이벤트에서 세션에 존재하는 ID만 남기도록 **grounding** 후처리
    - 키 미설정·429·타임아웃·JSON/스키마 불일치(예: 요약이 2줄, 산출물 누락) 시 **결정론적 폴백**으로 자동 전환 — 수정 패치·회귀 테스트·이슈·CS 문안까지 빠짐없이 같은 품질로 채움(+사유 문구 표시)
-8. **고밀도 DevTools 스타일 리플레이 UI**
+8. **절제된 DevTools 스타일 리플레이 UI** — Linear / Vercel / Chrome DevTools 에서 빌려온 **무채색 중심** 디자인
+   - 색상 절제: 배경·표면·텍스트 대비만 또렷한 중립 팔레트, 의미 색상은 **에러(Muted Red)** 와 **정상(Muted Green)** 최소한만 사용(보라·그라데이션·파스텔 배지 제거)
+   - 카드 중첩 제거: 박스 테두리·그림자 남발 대신 **1px 구분선(`border-line`)** 으로 패널과 리스트 행을 구획, 슬림 1줄 헤더(로고 · 세션 전환 · 직접 장애 내보기 · SDK 연동)
    - 타임라인 스크러버(재생/일시정지·1x/2x/4x·처음으로·이전/다음 장애 마커·Space/←/→ 단축키)
-   - 당시 화면 상태 프리뷰(브라우저 크롬 + 필드 하이라이트 + 토스트/배너) · 상태 Diff(이전→이후) · 이벤트 타임라인(선택 시 요청/응답 본문·스택·스냅샷 상세) · 네트워크 워터폴(상태별 색·플레이헤드)
-   - 겹치는 마커는 레인으로 내려 클릭 가능, 실시간으로 연동
-   - **AI 진단 패널 탭**: `요약·원인` | `패치·테스트` | `이슈·CS 회신`
-     - 패치·테스트: 색상 구분 Unified Diff, Before/After 원본 코드, **Diff 복사 · After 코드 복사 · 테스트 코드 복사** 원클릭 버튼, 관련 이벤트 클릭 점프
-     - 이슈·CS 회신: 제목·본문 편집 가능한 GitHub Issue 초안 + **초안 복사** + **GitHub Issue 새 창으로 열기**(`issues/new?title=…&body=…&labels=…` URL 생성, 대상 저장소 URL 입력으로 외부 저장소도 지정) + CS 회신 문안 원클릭 복사
+   - 당시 화면 상태 프리뷰(브라우저 크롬 + 필드 하이라이트 + 토스트/배너) · 상태 Diff(이전→이후) · 이벤트 타임라인(선택 시 요청/응답 본문·스택·스냅샷 상세) · 네트워크 워터폴(플레이헤드)
+   - 겹치는 마커는 레인으로 내려 클릭 가능, 실시간으로 연동 — **세션 선택 → 빨간 장애 마커 클릭 → 우측에서 원인·패치 확인**이 3초 안에 눈에 들어오는 정보 위계
+   - **AI 진단 패널 탭**: `요약` | `수정 패치` | `이슈·CS` — 과한 메타 칩을 걷어내고 인라인 편집·복사 버튼은 필요한 순간에만 노출
+     - 수정 패치: 색상 구분 Unified Diff, Before/After 원본 코드, **Diff 복사 · After 코드 복사 · 테스트 코드 복사** 버튼, 관련 이벤트 클릭 점프
+     - 이슈·CS: 제목·본문 편집 가능한 GitHub Issue 초안 + **초안 복사** + **GitHub Issue 새 창으로 열기**(`issues/new?title=…&body=…&labels=…` URL 생성, 대상 저장소 URL 입력으로 외부 저장소도 지정) + CS 회신 문안 원클릭 복사
 9. **리포트 내보내기**: 진단 리포트 Markdown / JSON에 수정 패치·회귀 테스트·이슈 초안·CS 문안 포함, 세션 JSON(다시 업로드해 열 수 있음)
 
 ---
 
 ## 🛠️ AI 디버깅 워크플로우 — 진단에서 패치·테스트·이슈·CS까지
 
-1. **요약·원인** — 규칙 엔진 findings와 타임라인 하이라이트, CS 3줄 요약, 근본 원인·재현 스텝·권장 액션
-2. **패치·테스트** — 실제 핸들러 코드를 기준으로 Before/After와 Unified Diff, 재발 방지 Vitest/Playwright 회귀 테스트 초안을 만들고 원클릭으로 복사
-3. **이슈·CS 회신** — 마크다운 GitHub Issue 초안(제목·라벨·본문)을 복사하거나 `issues/new?title=…&body=…&labels=…` 링크로 새 창에서 바로 열고, 고객에게 보낼 CS 안내 문안은 그대로 복사
+1. **요약** — 규칙 엔진 findings와 타임라인 하이라이트, CS 3줄 요약, 근본 원인·재현 스텝·권장 액션
+2. **수정 패치** — 실제 핸들러 코드를 기준으로 Before/After와 Unified Diff, 재발 방지 Vitest/Playwright 회귀 테스트 초안을 만들고 원클릭으로 복사
+3. **이슈·CS** — 마크다운 GitHub Issue 초안(제목·라벨·본문)을 복사하거나 `issues/new?title=…&body=…&labels=…` 링크로 새 창에서 바로 열고, 고객에게 보낼 CS 안내 문안은 그대로 복사
 
 - 시나리오가 판별되는 세션(사전 세션 5종·라이브 샌드박스 3종)은 해당 장애의 실제 핸들러/클라이언트 코드 스니펫(`src/lib/scenario-playbooks.ts`)을 AI 프롬프트와 결정론적 폴백에 함께 사용합니다.
 - 외부 로그·임의 세션은 근본 원인 규칙별 템플릿에 실제 엔드포인트·상태코드를 채워 같은 산출물을 만듭니다. 규칙 엔진이 신호를 찾지 못하면 억지 패치 대신 계측 보강을 제안합니다.
@@ -196,11 +226,11 @@ recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read proper
 
 | 세션 ID | 앱 | 제보 시나리오 | 탐지 결과 |
 | --- | --- | --- | --- |
-| `sess-donation-return-401` | 고향사랑e음 | 외부 납부 복귀 후 ‘완료 확인 중’ 고착, 재시도로 20만 원 결제 | 401×2 · 지연 2.8s/2.6s · 상태 불일치 · 중복 요청(570ms) · 409 |
-| `sess-admin-multitab-401` | 웰로비즈 · 웰로 어드민 | 다른 탭 로그인 후 승인했는데 화면엔 “승인 완료”인데 실제로 안 됨 | 401×3 · `/api/me` 중복(250ms) · 상태 불일치 · Unhandled Rejection |
-| `sess-cart-quote-expired-stockout` | 미리주문 마켓 | 결제했는데 “결제 완료”인데 주문 내역에 없음 | 410 · 409 · 504 · 지연 2.6s/2.9s · 중복 요청(820ms) · 상태 불일치 · Uncaught TypeError |
-| `sess-subscription-renew-5xx-retry` | 구독 결제(빌링) | 구독 갱신이 세 번 시도됐다는데 성공 후에도 “결제 실패” 표시 | 500×2 · 503(2.1s) · 중복 요청 ×3(800ms 간격) · 상태 불일치 |
-| `sess-identity-verify-timeout` | 회원가입 · 본인인증 | 인증 마쳤는데 ‘인증 확인 중’ 고착, 다시 하기 3번 | 504(3.3s) · 재요청 중복 ×3 · Unhandled Rejection |
+| `sess-checkout-return-401` | Checkout Payment Gateway | 외부 PG 결제 복귀 후 ‘완료 확인 중’ 고착, 재시도로 98,000원 중복 결제 | 401×2 · 지연 2.8s/2.6s · 상태 불일치 · 중복 요청(570ms) · 409 |
+| `sess-admin-multitab-401` | Multi-Tab Admin Console | 다른 탭 로그인 후 승인했는데 화면엔 “승인 완료”인데 실제로 안 됨 | 401×3 · `/api/me` 중복(250ms) · 상태 불일치 · Unhandled Rejection |
+| `sess-cart-expired-stockout` | Cart & Inventory | 결제했는데 “결제 완료”인데 주문 내역에 없음 | 410 · 409 · 504 · 지연 2.6s/2.9s · 중복 요청(820ms) · 상태 불일치 · Uncaught TypeError |
+| `sess-subscription-renew-5xx-retry` | Subscription Billing | 구독 갱신이 세 번 시도됐다는데 성공 후에도 “결제 실패” 표시 | 500×2 · 503(2.1s) · 중복 요청 ×3(800ms 간격) · 상태 불일치 |
+| `sess-oauth-callback-timeout` | OAuth / Verification Callback | 외부 인증 콜백 누락으로 ‘인증 대기’ 고착, 다시 하기 3번 | 504(3.3s) · 재요청 중복 ×3 · Unhandled Rejection |
 
 ---
 
@@ -210,7 +240,7 @@ recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read proper
 npm install
 npm run dev        # http://127.0.0.1:5173 — 라이브러리 5종이 바로 열림
 npm run typecheck  # tsc --noEmit (앱·functions·SDK 패키지)
-npm test           # Vitest 115개 (SDK 마스킹·리코더·내보내기·탐지 7규칙·폴백 진단·실무 산출물·시나리오 플레이북·Unified Diff·Gemini 핸들러·로그 임포트·화면 흐름)
+npm test           # Vitest 121개 (SDK 마스킹·리코더·자동 캡처/링 버퍼/전송·내보내기·탐지 7규칙·폴백 진단·실무 산출물·시나리오 플레이북·Unified Diff·Gemini 핸들러·로그 임포트·화면 흐름)
 npm run build      # typecheck → SDK 패키지 빌드(dist) → vite build(app dist/)
 ```
 
@@ -240,7 +270,7 @@ pip install playwright && playwright install chromium
 python3 scripts/verify_playwright.py    # BASE 환경변수로 주소 변경 가능
 ```
 
-**56개 체크**: 라이브러리 → 헤더 `SDK 연동` 모달(열림·3줄 코드·원클릭 복사·닫기) → 세션 열기·마커 점프 → **AI 진단 탭 3종 전환(패치·테스트 Diff·회귀 테스트, 이슈·CS 회신)** + **원클릭 복사 동작(패치·테스트·이슈 초안·CS 문안)** + GitHub Issue 새 창 링크 생성 및 외부 저장소 URL 입력 시 갱신 → 라이브 샌드박스 3종(자동 재현 → 녹화 → 리플레이 → 규칙 엔진 마커 → 실제 샌드박스 핸들러 기준 패치 생성) → 리포트(Markdown·JSON)에 패치·테스트·이슈·CS 포함 확인 → 외부 로그 업로드 → SDK 모달 업로드 버튼으로 파일 선택 → 모바일 레이아웃 → **콘솔 에러 0건 · pageerror 0건**을 확인하고 `docs/screenshots/`를 다시 촬영합니다.
+**61개 체크**: 라이브러리 → 헤더 `SDK 연동` 모달(열림·**자동 전송 모드(권장) 스니펫**·원클릭 복사·닫기) → 세션 열기·마커 점프 → **AI 진단 탭 3종 전환(수정 패치 Diff·회귀 테스트, 이슈·CS)** + **원클릭 복사 동작(패치·테스트·이슈 초안·CS 문안)** + GitHub Issue 새 창 링크 생성 및 외부 저장소 URL 입력 시 갱신 → 라이브 샌드박스 3종(자동 재현 → 녹화 → 리플레이 → 규칙 엔진 마커 → 실제 샌드박스 핸들러 기준 패치 생성) → **장애 발생 시 자동 캡처(autoReport) 배너·리플레이 전환** → 리포트(Markdown·JSON)에 패치·테스트·이슈·CS 포함 확인 → 외부 로그 업로드 → SDK 모달 업로드 버튼으로 파일 선택 → 모바일 레이아웃 → **콘솔 에러 0건 · pageerror 0건**을 확인하고 `docs/screenshots/`를 다시 촬영합니다.
 
 ---
 
@@ -330,7 +360,8 @@ for (const net of networks) {
 packages/replay-lens-sdk/     독립 SDK 패키지 (Zero-dependency 순수 TypeScript)
   src/
     index.ts                  공개 API 엔트리 (createSessionRecorder, maskSensitiveValue, exportSessionJson …)
-    recorder.ts               브라우저 리코더 SDK (fetch/XHR/console/click/input/route/error/state)
+    recorder.ts               브라우저 리코더 SDK (fetch/XHR/console/click/input/route/error/state · 링 버퍼 · autoReport)
+    auto-report.ts            자동 캡처 트리거 타입 · sendSession(sendBeacon → fetch keepalive)
     masking.ts                민감 키·입력·쿼리스트링·본문 마스킹
     state-diff.ts             화면 스냅샷 Diff
     session-export.ts         exportSessionJson / downloadSessionJson / buildSessionExport
@@ -346,7 +377,7 @@ src/
     detector.ts               결정론적 패턴 탐지기 7규칙 (커스터마이징 지점)
     fallback-diagnosis.ts     키 없이도 동작하는 결정론적 진단 조합기
     fallback-workflow.ts      수정 패치·회귀 테스트·GitHub Issue·CS 회신 결정론적 생성기
-    scenario-playbooks.ts     시나리오별 실제 핸들러 코드 컨텍스트·수정 플레이북 (샌드박스 3종 + 사전 세션 2종)
+    scenario-playbooks.ts     시나리오별 실제 핸들러 코드 컨텍스트·수정 플레이북 (Checkout·멀티탭·장바구니·구독·OAuth)
     playbook-snippets.ts      시나리오별 Before/After 코드·회귀 테스트 스니펫
     unified-diff.ts           Before/After → Unified Diff 생성기
     diagnosis-format.ts       Markdown/JSON 리포트 빌더 + GitHub Issue URL 생성
@@ -359,7 +390,7 @@ src/
     diagnose-handler.ts       Gemini 구조화 출력 + Zod 검증 + grounding + 폴백 체인
   data/sessions.ts            사전 녹화 세션 5종
   sandbox/                    라이브 샌드박스: 가상 네트워크(transport)·미니 앱 3종·자동 재현 스크립트
-  components/                 헤더·SDK 연동 모달·라이브러리·리플레이(화면 프리뷰/Diff/스크러버/이벤트/워터폴/진단)·샌드박스
+  components/                 슬림 헤더·SDK 연동 모달·라이브러리·리플레이(화면 프리뷰/Diff/스크러버/이벤트/워터폴/진단)·샌드박스(자동 캡처 토글)
   state/use-replay-clock.ts   rAF 기반 리플레이 시계(배속·시크)
 docs/ARCHITECTURE.md          설계 의도·데이터 모델·탐지 휴리스틱·트레이드오프
 docs/ci-workflow.example.yml  GitHub Actions CI 예시 (저장소 권한상 .github/workflows 에는 미배치)
