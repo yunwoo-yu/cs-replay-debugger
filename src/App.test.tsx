@@ -13,7 +13,7 @@ describe('ReplayLens App', () => {
   it('라이브러리에 사전 녹화 세션 5종과 업로드 안내를 보여준다', () => {
     render(<App />);
     expect(screen.getByText('ReplayLens')).toBeInTheDocument();
-    expect(screen.getByText(/장애 세션 라이브러리/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '장애 세션 라이브러리' })).toBeInTheDocument();
     const cards = screen.getAllByRole('button', { name: /^세션 열기: / });
     expect(cards).toHaveLength(5);
     expect(screen.getByText(/내 로그로 진단해 보기/)).toBeInTheDocument();
@@ -30,12 +30,14 @@ describe('ReplayLens App', () => {
     await user.click(screen.getByRole('button', { name: 'SDK 연동' }));
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getByText('내 앱에 SDK 붙이기')).toBeInTheDocument();
-    expect(within(dialog).getByText(/start → stop → download JSON/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/자동 전송 모드/)).toBeInTheDocument();
 
     const snippet = screen.getByTestId('sdk-snippet').textContent ?? '';
     expect(snippet).toContain('createSessionRecorder');
     expect(snippet).toContain('recorder.start()');
-    expect(snippet).toContain('downloadSessionJson(recorder.stop())');
+    expect(snippet).toContain('autoReport');
+    expect(snippet).toContain("endpoint: '/api/sessions'");
+    expect(screen.getByTestId('sdk-manual-snippet').textContent).toContain('downloadSessionJson(recorder.stop())');
 
     // 원클릭 복사 → 클립보드에 스니펫이 들어가고 버튼이 '복사됨'으로 바뀐다
     await user.click(screen.getByTestId('sdk-copy-button'));
@@ -61,7 +63,7 @@ describe('ReplayLens App', () => {
     await user.click(screen.getByRole('button', { name: `세션 열기: ${prerecordedSessions[0]?.title}` }));
 
     expect(await screen.findByTestId('replay-workspace')).toBeInTheDocument();
-    expect(screen.getByTestId('session-title')).toHaveTextContent('외부 납부 복귀 후 완료가 화면에 안 뜨고');
+    expect(screen.getByTestId('session-title')).toHaveTextContent('외부 PG 결제 복귀 후 완료가 화면에 안 뜨고');
 
     // API 에 닿지 못해도 브라우저에서 결정론적 폴백 진단이 나온다
     const headline = await screen.findByTestId('diagnosis-headline', {}, { timeout: 4000 });
@@ -80,7 +82,7 @@ describe('ReplayLens App', () => {
     expect(screen.getAllByText(/TOKEN_EXPIRED/).length).toBeGreaterThan(0);
     expect(screen.getByText('Response Body')).toBeInTheDocument();
     // 당시 화면 프리뷰는 '완료 확인 중' 스냅샷을 보여준다
-    expect(screen.getAllByText('납부 결과 확인').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('결제 결과 확인').length).toBeGreaterThan(0);
     expect(screen.getAllByText('완료 확인 중...').length).toBeGreaterThan(0);
   });
 
@@ -123,8 +125,8 @@ describe('ReplayLens App', () => {
     await user.click(screen.getByTestId('tab-patch'));
     expect(screen.getByTestId('tab-patch')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByTestId('fix-patch-file')).toHaveTextContent('src/sandbox/SandboxRuntime.tsx');
-    expect(screen.getByTestId('fix-patch-code').textContent).toContain('+export async function confirmDonationAfterReturn(');
-    expect(screen.getByTestId('regression-test-code').textContent).toContain("describe('고향사랑기부 외부 결제 복귀 회귀 테스트'");
+    expect(screen.getByTestId('fix-patch-code').textContent).toContain('+export async function confirmOrderAfterReturn(');
+    expect(screen.getByTestId('regression-test-code').textContent).toContain("describe('Checkout Payment Gateway 결제 복귀 회귀 테스트'");
     expect(screen.queryByTestId('diagnosis-headline')).not.toBeInTheDocument();
 
     await user.click(screen.getByTestId('copy-fix-patch'));
@@ -133,7 +135,7 @@ describe('ReplayLens App', () => {
 
     await user.click(screen.getByTestId('copy-fix-after'));
     await waitFor(() => expect(screen.getByTestId('copy-fix-after')).toHaveTextContent('복사됨'));
-    await expect(navigator.clipboard.readText()).resolves.toContain('export async function confirmDonationAfterReturn(');
+    await expect(navigator.clipboard.readText()).resolves.toContain('export async function confirmOrderAfterReturn(');
 
     await user.click(screen.getByTestId('copy-regression-test'));
     await waitFor(() => expect(screen.getByTestId('copy-regression-test')).toHaveTextContent('복사됨'));
@@ -142,7 +144,7 @@ describe('ReplayLens App', () => {
     // 이슈·CS 회신 탭: 초안 복사, 저장소 URL 입력 → GitHub Issue 링크 갱신
     await user.click(screen.getByTestId('tab-issue'));
     const titleInput = screen.getByTestId('issue-title-input') as HTMLInputElement;
-    expect(titleInput.value).toContain('[결제·납부]');
+    expect(titleInput.value).toContain('[결제·PG]');
     const issueLink = screen.getByTestId('open-github-issue');
     expect(issueLink).toHaveAttribute('target', '_blank');
     expect(issueLink.getAttribute('href')).toContain('https://github.com/yunwoo-yu/cs-replay-debugger/issues/new?');
@@ -166,7 +168,7 @@ describe('ReplayLens App', () => {
     await waitFor(() => expect(screen.getByTestId('copy-cs-reply')).toHaveTextContent('복사됨'));
     const csClipboard = await navigator.clipboard.readText();
     expect(csClipboard).toContain('안녕하세요, 고객님.');
-    expect(screen.getByTestId('cs-reply-subject').textContent).toContain('고향사랑e음');
+    expect(screen.getByTestId('cs-reply-subject').textContent).toContain('Checkout Payment Gateway');
 
     // 요약 탭으로 돌아오면 헤드라인이 다시 보인다
     await user.click(screen.getByTestId('tab-summary'));

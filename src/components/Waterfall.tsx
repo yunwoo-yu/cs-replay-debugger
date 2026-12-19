@@ -1,6 +1,5 @@
 import { formatClock, formatDuration, pathnameOf, statusTone } from '../lib/format.ts';
 import type { NetworkEvent, Session } from '../lib/types.ts';
-import { IconBolt } from './icons.tsx';
 
 interface WaterfallProps {
   session: Session;
@@ -11,11 +10,11 @@ interface WaterfallProps {
 }
 
 const TONE_COLOR: Record<ReturnType<typeof statusTone>, string> = {
-  ok: '#38bdf8',
-  redirect: '#818cf8',
-  client: '#f59e0b',
-  server: '#f43f5e',
-  pending: '#64748b',
+  ok: '#a1a1aa',
+  redirect: '#a1a1aa',
+  client: '#b54708',
+  server: '#b42318',
+  pending: '#d4d4d8',
 };
 
 export function Waterfall({ session, time, networks, selectedEventId, onSelect }: WaterfallProps) {
@@ -23,22 +22,18 @@ export function Waterfall({ session, time, networks, selectedEventId, onSelect }
   const playheadPct = Math.min(100, Math.max(0, (time / duration) * 100));
 
   return (
-    <section className="flex h-[200px] shrink-0 flex-col overflow-hidden rounded-xl border border-line bg-panel">
-      <header className="flex items-center gap-2 border-b border-line px-3 py-2">
-        <span className="flex items-center gap-1.5 text-[12px] font-semibold text-ink">
-          <IconBolt size={13} className="text-amber-400" />
-          네트워크 워터폴
-        </span>
+    <section className="flex h-[190px] shrink-0 flex-col overflow-hidden bg-panel">
+      <header className="flex h-9 shrink-0 items-center gap-2 border-b border-line px-3">
+        <span className="text-[12px] font-semibold text-ink">네트워크 워터폴</span>
         <span className="text-[10.5px] text-dim">{networks.length}개 요청</span>
-        <div className="ml-auto hidden items-center gap-2 text-[10px] text-dim sm:flex">
-          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-sky-400" />2xx</span>
-          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-indigo-400" />3xx</span>
-          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-amber-400" />4xx</span>
-          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full bg-rose-500" />5xx</span>
+        <div className="ml-auto hidden items-center gap-2.5 text-[10px] text-dim sm:flex">
+          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: TONE_COLOR.ok }} />2xx</span>
+          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: TONE_COLOR.client }} />4xx</span>
+          <span className="flex items-center gap-1"><i className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: TONE_COLOR.server }} />5xx</span>
         </div>
       </header>
 
-      <div className="flex items-center gap-2 border-b border-line/60 px-3 py-1 pl-3 text-[9.5px] text-dim">
+      <div className="flex items-center gap-2 border-b border-line px-3 py-1 text-[9.5px] text-dim">
         <span className="w-[46%] shrink-0">요청</span>
         <div className="relative flex flex-1 justify-between font-mono">
           <span>0s</span>
@@ -65,18 +60,18 @@ export function Waterfall({ session, time, networks, selectedEventId, onSelect }
               type="button"
               onClick={() => onSelect(net)}
               title={`${net.method} ${pathnameOf(net.url)} → ${statusText} (${formatDuration(net.durationMs)})`}
-              className={`flex h-[22px] w-full items-center gap-2 rounded text-left text-[10.5px] transition hover:bg-panel-2 ${active ? 'bg-panel-2' : ''}`}
+              className={`flex h-[22px] w-full items-center gap-2 rounded-sm text-left text-[10.5px] transition hover:bg-panel-2 ${active ? 'bg-panel-2' : ''}`}
             >
               <span className="flex w-[46%] shrink-0 items-center gap-1 truncate font-mono text-muted">
-                <span className="shrink-0 rounded bg-panel-2 px-1 text-[9px] font-semibold text-sky-300">{net.method}</span>
-                <span className="truncate">{pathnameOf(net.url)}</span>
+                <span className="w-8 shrink-0 text-[9px] font-semibold text-dim">{net.method}</span>
+                <span className="truncate text-ink">{pathnameOf(net.url)}</span>
               </span>
-              <span className="relative h-[14px] flex-1 rounded-sm bg-canvas/60">
+              <span className="relative h-[14px] flex-1 rounded-sm bg-panel-2">
                 <span
                   className="absolute top-[2px] h-[10px] rounded-sm"
-                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: color, boxShadow: tone === 'client' || tone === 'server' ? `0 0 8px ${color}66` : undefined }}
+                  style={{ left: `${left}%`, width: `${width}%`, backgroundColor: color }}
                 />
-                <span className="pointer-events-none absolute inset-y-0 z-10 w-px bg-white/50" style={{ left: `${playheadPct}%` }} />
+                <span className="pointer-events-none absolute inset-y-0 z-10 w-px bg-ink/60" style={{ left: `${playheadPct}%` }} />
               </span>
               <span className="w-8 shrink-0 text-right font-mono text-[10px]" style={{ color }}>
                 {statusText}

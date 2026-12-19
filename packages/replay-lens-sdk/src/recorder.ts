@@ -1,4 +1,11 @@
 import { diffSnapshots } from './state-diff.ts';
+import {
+  DEFAULT_AUTO_REPORT_COOLDOWN_MS,
+  DEFAULT_AUTO_REPORT_TRIGGERS,
+  sendSession,
+  type AutoReportOptions,
+  type AutoReportTrigger,
+} from './auto-report.ts';
 import type {
   ConsoleLevel,
   NetworkEvent,
@@ -54,7 +61,10 @@ export interface RecorderOptions {
   /** false 면 console.error/warn 을 기록만 하고 실제 콘솔로 출력하지 않는다(샌드박스용) */
   mirrorConsole?: boolean;
   maxBodyLength?: number;
+  /** 최근 N개 이벤트만 유지하는 링 버퍼 크기 (기본 200) */
   maxEvents?: number;
+  /** 장애 신호(오류·5xx·401)가 터지는 순간 최근 이벤트를 자동 캡처·전송 */
+  autoReport?: AutoReportOptions;
   clock?: () => number;
   win?: Window & typeof globalThis;
 }
@@ -147,7 +157,14 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
   const captureRoutes = options.captureRoutes !== false;
   const mirrorConsole = options.mirrorConsole !== false;
   const maxBodyLength = options.maxBodyLength ?? 2000;
-  const maxEvents = options.maxEvents ?? 800;
+  const maxEvents = options.maxEvents ?? 200;
+  const autoReport = options.autoReport;
+  const autoTriggers = new Set<AutoReportTrigger>(
+    autoReport?.on && autoReport.on.length > 0 ? autoReport.on : DEFAULT_AUTO_REPORT_TRIGGERS,
+  );
+  const autoCooldownMs = autoReport?.cooldownMs ?? DEFAULT_AUTO_REPORT_COOLDOWN_MS;
+  // 패치 전 원래 fetch 를 붙잡아 자동 전송이 세션 수집 경로를 다시 타지 않게 한다.
+  const nativeFetch = win && typeof win.fetch === 'function' ? win.fetch.bind(win) : undefined;
 
   const events: SessionEvent[] = [];
   const listeners = new Set<(session: Session) => void>();
@@ -160,6 +177,7 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
   let initialState: UiSnapshot | null = null;
   let previousSnapshot: UiSnapshot | null = null;
   let lastRoute: string | null = null;
+  let lastAutoCaptureAt: number | null = null;
 
   const nextId = () => `ev-${String(++seq).padStart(3, '0')}`;
   const tNow = () => Math.round(Math.max(0, clock() - startPerf));
@@ -202,10 +220,37 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
   }
 
   function pushEvent(event: SessionEvent): SessionEvent | null {
-    if (events.length >= maxEvents) return null;
+    // 링 버퍼: 평상시 메모리 폭주 없이 최근 maxEvents 개만 유지한다.
+    if (maxEvents > 0 && events.length >= maxEvents) {
+      events.splice(0, events.length - maxEvents + 1);
+    }
     events.push(event);
     notify();
     return event;
+  }
+
+  function autoTriggerForStatus(status: number | null): AutoReportTrigger | null {
+    if (status === null) return null;
+    if (status >= 500 || status === 0) return '5xx';
+    if (status === 401 || status === 403) return '401';
+    return null;
+  }
+
+  function maybeAutoCapture(trigger: AutoReportTrigger): void {
+    if (!autoReport || !started || !autoTriggers.has(trigger)) return;
+    const now = clock();
+    if (lastAutoCaptureAt !== null && now - lastAutoCaptureAt < autoCooldownMs) return;
+    lastAutoCaptureAt = now;
+    const base = buildSession();
+    const captured: Session = { ...base, tags: [...new Set([...base.tags, 'auto-capture'])] };
+    try {
+      autoReport.onCapture?.(captured);
+    } catch {
+      /* onCapture 오류가 앱 동작을 깨지 않게 한다 */
+    }
+    if (autoReport.endpoint) {
+      void sendSession(captured, autoReport.endpoint, { fetchImpl: nativeFetch, win });
+    }
   }
 
   function mutateEvent(eventId: string, patch: Partial<SessionEvent>): void {
@@ -275,6 +320,8 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
               durationMs: Math.round(Math.max(0, clock() - startedAt)),
               responseBody,
             });
+            const trigger = autoTriggerForStatus(response.status);
+            if (trigger) maybeAutoCapture(trigger);
           }
           return response;
         })
@@ -285,6 +332,7 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
               durationMs: Math.round(Math.max(0, clock() - startedAt)),
               error: errorMessageOf(error),
             });
+            maybeAutoCapture('5xx');
           }
           throw error;
         });
@@ -354,6 +402,8 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
               responseBody,
               error: this.status === 0 ? 'network_error' : null,
             });
+            const trigger = autoTriggerForStatus(this.status);
+            if (trigger) maybeAutoCapture(trigger);
           });
         }
       } catch {
@@ -381,7 +431,9 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
       const patched = (...args: unknown[]) => {
         try {
           if (isStarted()) {
-            pushEvent({ id: nextId(), t: tNow(), type: 'console', level, message: formatConsoleArgs(args) });
+            const message = formatConsoleArgs(args);
+            pushEvent({ id: nextId(), t: tNow(), type: 'console', level, message });
+            if (level === 'error' && /^(Uncaught|Unhandled)/.test(message)) maybeAutoCapture('error');
           }
         } catch {
           /* ignore */
@@ -557,6 +609,7 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
           message: errEvent.message || (errEvent.error ? errorMessageOf(errEvent.error) : 'Unknown error'),
           stack,
         });
+        maybeAutoCapture('error');
       } catch {
         /* ignore */
       }
@@ -574,6 +627,7 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
           message: reason instanceof Error ? `${reason.name}: ${reason.message}` : String(reason),
           stack: reason instanceof Error ? reason.stack : undefined,
         });
+        maybeAutoCapture('error');
       } catch {
         /* ignore */
       }
@@ -683,6 +737,7 @@ export function createSessionRecorder(options: RecorderOptions): RecorderHandle 
         message: error.message,
         stack: error.stack,
       });
+      maybeAutoCapture('error');
     },
 
     getEvent(eventId: string) {

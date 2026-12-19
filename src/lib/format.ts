@@ -60,31 +60,31 @@ export const RULE_LABELS: Record<FindingRule, string> = {
 };
 
 export const RULE_COLORS: Record<FindingRule, string> = {
-  auth_failure: '#f43f5e',
-  server_error: '#ef4444',
-  client_error: '#f59e0b',
-  duplicate_request: '#e879f9',
-  network_delay: '#fbbf24',
-  state_mismatch: '#fb7185',
-  unhandled_error: '#f97316',
+  auth_failure: '#b42318',
+  server_error: '#b42318',
+  client_error: '#b54708',
+  duplicate_request: '#b42318',
+  network_delay: '#b54708',
+  state_mismatch: '#b42318',
+  unhandled_error: '#b42318',
 };
 
 export function eventTone(event: SessionEvent): string {
   if (event.type === 'network') {
     const tone = statusTone(event.status, event.error);
-    if (tone === 'ok') return '#38bdf8';
-    if (tone === 'redirect') return '#818cf8';
-    if (tone === 'client') return '#f59e0b';
-    if (tone === 'server') return '#f43f5e';
-    return '#64748b';
+    if (tone === 'ok') return '#a1a1aa';
+    if (tone === 'redirect') return '#a1a1aa';
+    if (tone === 'client') return '#b54708';
+    if (tone === 'server') return '#b42318';
+    return '#d4d4d8';
   }
-  if (event.type === 'console') return event.level === 'error' ? '#f97316' : event.level === 'warn' ? '#fbbf24' : '#64748b';
-  if (event.type === 'error') return '#ef4444';
-  if (event.type === 'click') return '#34d399';
-  if (event.type === 'input') return '#2dd4bf';
-  if (event.type === 'route') return '#a78bfa';
-  if (event.type === 'state') return '#94a3b8';
-  return '#94a3b8';
+  if (event.type === 'console') return event.level === 'error' ? '#b42318' : event.level === 'warn' ? '#b54708' : '#a1a1aa';
+  if (event.type === 'error') return '#b42318';
+  if (event.type === 'click') return '#71717a';
+  if (event.type === 'input') return '#71717a';
+  if (event.type === 'route') return '#a1a1aa';
+  if (event.type === 'state') return '#a1a1aa';
+  return '#a1a1aa';
 }
 
 export function describeEvent(event: SessionEvent): string {

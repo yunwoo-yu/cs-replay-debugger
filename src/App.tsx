@@ -158,7 +158,13 @@ export default function App() {
   const onLiveRecorded = useCallback(
     (session: Session) => {
       const findings = detectFindings(session);
-      setNotice({ tone: 'ok', text: `라이브 세션을 녹화했습니다 — 이벤트 ${session.events.length}개, 규칙 엔진 탐지 ${findings.length}건.` });
+      const autoCaptured = session.tags.includes('auto-capture');
+      setNotice({
+        tone: 'ok',
+        text: autoCaptured
+          ? `자동 캡처된 세션을 열었습니다 — 이벤트 ${session.events.length}개, 규칙 엔진 탐지 ${findings.length}건.`
+          : `라이브 세션을 녹화했습니다 — 이벤트 ${session.events.length}개, 규칙 엔진 탐지 ${findings.length}건.`,
+      });
       openSession(session, 'live');
     },
     [openSession],
@@ -267,27 +273,27 @@ export default function App() {
       {notice && (
         <div
           role="status"
-          className={`fixed right-4 top-16 z-50 flex max-w-sm items-start gap-2 rounded-xl border px-3.5 py-2.5 text-[12px] shadow-2xl backdrop-blur ${
-            notice.tone === 'error'
-              ? 'border-rose-400/40 bg-rose-950/90 text-rose-100'
-              : notice.tone === 'ok'
-                ? 'border-emerald-400/40 bg-emerald-950/90 text-emerald-100'
-                : 'border-line-2 bg-panel/95 text-ink'
+          className={`fixed right-4 top-14 z-50 flex max-w-sm items-start gap-2 rounded-md border bg-panel px-3.5 py-2.5 text-[12px] text-ink shadow-lg ${
+            notice.tone === 'error' ? 'border-danger-line' : notice.tone === 'ok' ? 'border-ok-line' : 'border-line-2'
           }`}
         >
-          {notice.tone === 'error' ? <IconAlert size={14} className="mt-0.5 shrink-0" /> : <IconCheck size={14} className="mt-0.5 shrink-0" />}
+          {notice.tone === 'error' ? (
+            <IconAlert size={14} className="mt-0.5 shrink-0 text-danger" />
+          ) : (
+            <IconCheck size={14} className="mt-0.5 shrink-0 text-ok" />
+          )}
           <span className="leading-relaxed">{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} className="ml-1 shrink-0 text-[11px] opacity-70 hover:opacity-100" aria-label="알림 닫기">
+          <button type="button" onClick={() => setNotice(null)} className="ml-1 shrink-0 text-[11px] text-dim hover:text-ink" aria-label="알림 닫기">
             ✕
           </button>
         </div>
       )}
 
       {dragging && (
-        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-canvas/80 backdrop-blur-sm">
-          <div className="flex flex-col items-center gap-2 rounded-2xl border-2 border-dashed border-sky-400/60 bg-panel/90 px-10 py-8 text-center shadow-2xl">
-            <IconUpload size={28} className="text-sky-400" />
-            <p className="text-[15px] font-bold text-ink">JSON 파일을 놓아서 세션을 여세요</p>
+        <div className="pointer-events-none fixed inset-0 z-40 flex items-center justify-center bg-panel/80 backdrop-blur-[2px]">
+          <div className="flex flex-col items-center gap-2 border-2 border-dashed border-line-2 bg-panel px-10 py-8 text-center">
+            <IconUpload size={24} className="text-muted" />
+            <p className="text-[14px] font-semibold text-ink">JSON 파일을 놓아서 세션을 여세요</p>
             <p className="text-[11.5px] text-muted">ReplayLens 세션 파일 또는 일반 서비스 로그 배열([{'{'}timestamp, level, message{'}'}])</p>
           </div>
         </div>

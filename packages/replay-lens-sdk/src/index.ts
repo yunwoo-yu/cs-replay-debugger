@@ -9,6 +9,13 @@ export { createRecorder, createSessionRecorder } from './recorder.ts';
 export type { FetchLike, RecorderHandle, RecorderOptions } from './recorder.ts';
 
 export {
+  DEFAULT_AUTO_REPORT_COOLDOWN_MS,
+  DEFAULT_AUTO_REPORT_TRIGGERS,
+  sendSession,
+} from './auto-report.ts';
+export type { AutoReportOptions, AutoReportTrigger, SendSessionOptions } from './auto-report.ts';
+
+export {
   REDACTED,
   formatConsoleArgs,
   isSensitiveInputElement,

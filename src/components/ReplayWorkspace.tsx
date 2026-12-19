@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { detectFindings } from '../lib/detector.ts';
-import { formatClock, formatDuration, lastStateEventAt, previousSnapshotBefore, snapshotAt } from '../lib/format.ts';
+import { formatDuration, lastStateEventAt, previousSnapshotBefore, snapshotAt } from '../lib/format.ts';
 import type { Finding, NetworkEvent, Session, SessionEvent } from '../lib/types.ts';
 import { useReplayClock } from '../state/use-replay-clock.ts';
 import { DiagnosisPanel, type DiagnosisState } from './DiagnosisPanel.tsx';
@@ -112,61 +112,50 @@ export function ReplayWorkspace({
   return (
     <div
       data-testid="replay-workspace"
-      className="scroll-thin mx-auto flex w-full max-w-[1640px] flex-col gap-3 p-3 xl:h-full xl:overflow-hidden"
+      className="scroll-thin mx-auto flex h-full w-full max-w-[1680px] flex-col overflow-y-auto xl:overflow-hidden"
     >
-      <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 xl:grid-cols-[320px_minmax(0,1fr)_430px]">
+      {/* 세션 헤더 (슬림 1줄 메타 + 제목) */}
+      <div className="shrink-0 border-b border-line bg-panel">
+        <div className="flex items-center gap-2 px-3 py-2 md:px-4">
+          <button
+            type="button"
+            onClick={onBack}
+            className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[12px] font-medium text-muted transition hover:bg-panel-2 hover:text-ink"
+          >
+            <IconArrowLeft size={12} /> 세션 목록
+          </button>
+          <span className="text-line-2">/</span>
+          <span className="truncate text-[12px] font-medium text-ink">{session.appName}</span>
+          <span className="hidden rounded bg-panel-2 px-1.5 py-0.5 text-[10.5px] text-muted sm:inline">{ORIGIN_LABEL[origin]}</span>
+          <span className="hidden text-[10.5px] text-dim lg:inline">
+            {formatDuration(session.durationMs)} · 이벤트 {session.events.length}개 · 탐지 신호 {findings.length}건 · 세션 {session.id}
+          </span>
+          <button
+            type="button"
+            onClick={onExportSession}
+            className="ml-auto flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[11px] font-medium text-muted transition hover:bg-panel-2 hover:text-ink"
+            title="이 세션을 JSON 파일로 저장 (다시 업로드해 열 수 있음)"
+          >
+            <IconDownload size={12} /> 세션 JSON
+          </button>
+        </div>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-3 pb-2.5 md:px-4">
+          <h1 className="min-w-0 text-[14px] font-semibold leading-snug text-ink" data-testid="session-title">
+            {session.title}
+          </h1>
+          <p className="min-w-0 line-clamp-1 text-[11.5px] text-muted">“{session.scenario}”</p>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 divide-y divide-line xl:min-h-0 xl:flex-1 xl:grid-cols-[320px_minmax(0,1fr)_440px] xl:divide-x xl:divide-y-0">
         {/* 왼쪽: 화면 재현 + 상태 Diff */}
-        <div className="flex min-h-0 flex-col gap-3">
+        <div className="flex flex-col divide-y divide-line xl:min-h-0 xl:overflow-hidden">
           <ScreenPreview session={session} time={time} snapshot={snapshot} lastState={lastState} />
           <StateDiffPanel snapshot={snapshot} lastState={lastState} previousSnapshot={previousSnapshot} />
         </div>
 
-        {/* 가운데: 세션 헤더 + 타임라인 + 이벤트 + 워터폴 */}
-        <div className="flex min-h-0 flex-col gap-3">
-          <div className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2.5">
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={onBack}
-                className="flex shrink-0 items-center gap-1 rounded-md border border-line-2 bg-panel-2 px-2 py-1 text-[11px] font-medium text-muted transition hover:text-ink"
-              >
-                <IconArrowLeft size={12} /> 라이브러리
-              </button>
-              <span className="rounded-full border border-line-2 bg-panel-2 px-2 py-0.5 text-[10px] font-medium text-sky-300">{ORIGIN_LABEL[origin]}</span>
-              <span className="hidden rounded-full bg-canvas px-2 py-0.5 text-[10px] text-dim sm:inline">{session.category}</span>
-              <button
-                type="button"
-                onClick={onExportSession}
-                className="ml-auto flex shrink-0 items-center gap-1 rounded-md border border-line-2 bg-panel-2 px-2 py-1 text-[10.5px] font-medium text-muted transition hover:text-ink"
-                title="이 세션을 JSON 파일로 저장 (다시 업로드해 열 수 있음)"
-              >
-                <IconDownload size={12} /> 세션 JSON
-              </button>
-            </div>
-            <h1 className="mt-1.5 text-[14px] font-bold leading-snug text-ink" data-testid="session-title">
-              {session.title}
-            </h1>
-            <p className="mt-1 line-clamp-1 text-[11px] text-muted">
-              <span className="font-medium text-slate-300">{session.appName}</span> · “{session.scenario}”
-            </p>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[10.5px] text-dim">
-              <span>세션 {session.id}</span>
-              <span>·</span>
-              <span>{formatDuration(session.durationMs)}</span>
-              <span>·</span>
-              <span>이벤트 {session.events.length}개</span>
-              <span>·</span>
-              <span>탐지 신호 {findings.length}건</span>
-              {session.env.device && (
-                <>
-                  <span className="hidden md:inline">·</span>
-                  <span className="hidden md:inline">{session.env.device}</span>
-                </>
-              )}
-              <span className="ml-auto font-mono">{formatClock(session.durationMs)}</span>
-            </div>
-          </div>
-
+        {/* 가운데: 타임라인 + 이벤트 + 워터폴 */}
+        <div className="flex flex-col divide-y divide-line xl:min-h-0 xl:overflow-hidden">
           <TimelineScrubber
             session={session}
             time={time}
@@ -184,7 +173,6 @@ export function ReplayWorkspace({
               setSelectedEventId(null);
             }}
           />
-
           <EventList
             session={session}
             time={time}
@@ -192,7 +180,6 @@ export function ReplayWorkspace({
             findings={findings}
             onSelect={selectEvent}
           />
-
           <Waterfall
             session={session}
             time={time}
@@ -203,7 +190,7 @@ export function ReplayWorkspace({
         </div>
 
         {/* 오른쪽: AI 진단 */}
-        <div className="flex min-h-0 flex-col">
+        <div className="flex flex-col xl:min-h-0 xl:overflow-hidden">
           <DiagnosisPanel
             session={session}
             findings={findings}

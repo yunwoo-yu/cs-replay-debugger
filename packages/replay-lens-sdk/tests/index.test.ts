@@ -11,6 +11,7 @@ describe('replay-lens-sdk public entry', () => {
     expect(typeof sdk.downloadSessionJson).toBe('function');
     expect(typeof sdk.buildSessionExport).toBe('function');
     expect(typeof sdk.diffSnapshots).toBe('function');
+    expect(typeof sdk.sendSession).toBe('function');
     expect(sdk.REDACTED).toBe('[REDACTED]');
   });
 
@@ -33,7 +34,7 @@ describe('replay-lens-sdk public entry', () => {
     expect(pkg.exports?.['.']).toBeDefined();
 
     // SDK 소스에는 React·Zod 등 외부 패키지 import 가 없어야 한다 (상대 경로만 허용)
-    for (const file of ['index.ts', 'recorder.ts', 'masking.ts', 'state-diff.ts', 'session-export.ts', 'types.ts']) {
+    for (const file of ['index.ts', 'recorder.ts', 'auto-report.ts', 'masking.ts', 'state-diff.ts', 'session-export.ts', 'types.ts']) {
       const source = readFileSync(resolve(__dirname, '../src', file), 'utf8');
       const specifiers = [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map((match) => match[1] ?? '');
       expect(specifiers.filter((specifier) => !specifier.startsWith('./')), file).toEqual([]);

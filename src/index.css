@@ -5,17 +5,29 @@
     "Malgun Gothic", "Segoe UI", Roboto, sans-serif;
   --font-mono: "JetBrains Mono", "SFMono-Regular", Menlo, Consolas, monospace;
 
-  --color-canvas: #070b13;
-  --color-panel: #0d141f;
-  --color-panel-2: #111a29;
-  --color-panel-3: #162235;
-  --color-line: #1c2a3f;
-  --color-line-2: #283a54;
-  --color-ink: #e6edf7;
-  --color-muted: #8b9cb3;
-  --color-dim: #60738f;
-  --color-accent: #38bdf8;
-  --color-accent-2: #818cf8;
+  /* 절제된 중립 팔레트 — 배경·표면·텍스트 대비만 또렷하게 */
+  --color-canvas: #f6f6f7;
+  --color-panel: #ffffff;
+  --color-panel-2: #f4f4f5;
+  --color-panel-3: #e9e9ec;
+  --color-line: #e4e4e7;
+  --color-line-2: #d4d4d8;
+  --color-ink: #18181b;
+  --color-muted: #52525b;
+  --color-dim: #7c7c87;
+  --color-accent: #18181b;
+  --color-accent-2: #3f3f46;
+
+  /* 의미 색상 — 에러(Muted Red) · 정상(Muted Green) 최소한만 */
+  --color-danger: #b42318;
+  --color-danger-soft: #fef3f2;
+  --color-danger-line: #fecdca;
+  --color-ok: #067647;
+  --color-ok-soft: #ecfdf3;
+  --color-ok-line: #abefc6;
+  --color-warn: #b54708;
+  --color-warn-soft: #fffaeb;
+  --color-warn-line: #fedf89;
 }
 
 @layer base {
@@ -44,19 +56,24 @@
   code {
     font-family: var(--font-mono);
   }
+
+  ::selection {
+    background: #18181b;
+    color: #ffffff;
+  }
 }
 
 /* 얇은 스크롤바 (DevTools 패널 느낌) */
 .scroll-thin {
   scrollbar-width: thin;
-  scrollbar-color: #22324a transparent;
+  scrollbar-color: #d4d4d8 transparent;
 }
 .scroll-thin::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 .scroll-thin::-webkit-scrollbar-thumb {
-  background: #22324a;
+  background: #d4d4d8;
   border-radius: 999px;
   border: 2px solid transparent;
   background-clip: content-box;
@@ -78,25 +95,25 @@ input[type="range"].scrubber {
 input[type="range"].scrubber::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
-  background: #e6edf7;
-  border: 2px solid #38bdf8;
-  box-shadow: 0 0 0 3px rgb(56 189 248 / 0.25);
+  background: #18181b;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px #18181b;
   cursor: pointer;
 }
 input[type="range"].scrubber::-moz-range-thumb {
-  width: 14px;
-  height: 14px;
+  width: 12px;
+  height: 12px;
   border-radius: 999px;
-  background: #e6edf7;
-  border: 2px solid #38bdf8;
-  box-shadow: 0 0 0 3px rgb(56 189 248 / 0.25);
+  background: #18181b;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px #18181b;
   cursor: pointer;
 }
 
-/* 상태 변화 하이라이트 펄스 (라이브 녹화 표시) */
+/* 녹화 중 표시 펄스 */
 @keyframes rec-pulse {
   0%,
   100% {

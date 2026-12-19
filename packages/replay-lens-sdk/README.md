@@ -16,7 +16,32 @@ npm run build:sdk                       # packages/replay-lens-sdk/dist (ESM + .
 npm install ./packages/replay-lens-sdk  # 다른 프로젝트에 로컬 패키지로 연결
 ```
 
-## 3줄 연동
+## 자동 전송 모드 (권장)
+
+장애가 터지는 순간을 놓치지 않도록 **자동 캡처·전송**을 켜 두는 방식을 권장합니다.
+
+```ts
+import { createSessionRecorder } from 'replay-lens-sdk';
+
+const recorder = createSessionRecorder({
+  appName: 'My App',
+  maxEvents: 200,                       // 최근 200개 이벤트만 링 버퍼로 유지
+  autoReport: {
+    on: ['error', '5xx', '401'],         // unhandled error·5xx·401/403 이 터지면 자동 캡처
+    endpoint: '/api/sessions',           // navigator.sendBeacon → fetch keepalive 로 자동 전송
+    cooldownMs: 10000,                   // 중복 폭주 방지 쿨다운
+    onCapture: (session) => console.info('자동 캡처됨', session.id),
+  },
+});
+recorder.start();
+```
+
+- `on` 기본값은 `['error', '5xx', '401']` 입니다. `error` 는 uncaught error / unhandledrejection, `5xx` 는 HTTP 5xx·네트워크 오류(status 0), `401` 은 401/403 응답입니다.
+- 쿨다운(`cooldownMs`, 기본 10,000ms) 동안 들어온 연속 오류는 다시 캡처하지 않아 중복 전송 폭주를 막습니다.
+- 자동 캡처 세션에는 `tags` 에 `'auto-capture'` 가 붙고, 직전 링 버퍼 이벤트가 컨텍스트로 함께 담깁니다.
+- `endpoint` 를 지정하면 `sendSession(session, endpoint)` 이 `navigator.sendBeacon` 우선, 불가하면 `fetch(..., { keepalive: true })` 로 `cs-replay-session` JSON을 POST 합니다.
+
+## 수동 다운로드 방식 (보조)
 
 ```ts
 import { createSessionRecorder, downloadSessionJson } from 'replay-lens-sdk';
@@ -41,6 +66,7 @@ downloadSessionJson(recorder.stop());   // 2) 세션 JSON 다운로드 → 3) Re
 | `maskSensitiveValue(value)` | 민감 키를 재귀적으로 `[REDACTED]` 처리 (`maskValue`는 별칭) |
 | `sanitizeBody(text)` / `stripSensitiveQuery(url)` | 요청·응답 본문 / URL 쿼리스트링 마스킹 |
 | `exportSessionJson(session)` | ReplayLens 업로드용 JSON 문자열 (`format: 'cs-replay-session'`) |
+| `sendSession(session, endpoint, options?)` | `navigator.sendBeacon` → `fetch(keepalive)` 으로 세션 JSON 자동 전송 (`Promise<boolean>`) |
 | `buildSessionExport(session)` | 내보내기 래퍼 객체 |
 | `downloadSessionJson(session, fileName?)` | 브라우저에서 세션 JSON 파일 다운로드 |
 | `diffSnapshots(prev, next)` | 두 화면 스냅샷의 Diff 계산 |
@@ -55,7 +81,8 @@ downloadSessionJson(recorder.stop());   // 2) 세션 JSON 다운로드 → 3) Re
 | `root` | `document` | 클릭·입력 리스너를 붙일 DOM 범위 |
 | `captureNetwork` / `captureConsole` / `captureDom` / `captureRoutes` / `captureErrors` | 모두 `true` | 수집 항목별 on/off |
 | `mirrorConsole` | `true` | `false`면 콘솔로 다시 출력하지 않고 기록만 함 |
-| `maxBodyLength` / `maxEvents` | `2000` / `800` | 본문 최대 길이 / 최대 이벤트 수 |
+| `maxBodyLength` / `maxEvents` | `2000` / `200` | 본문 최대 길이 / 링 버퍼에 유지할 최대 이벤트 수(초과 시 가장 오래된 이벤트부터 제거) |
+| `autoReport` | 꺼짐 | `{ on?, endpoint?, cooldownMs?, onCapture? }` — 장애 신호 발생 시 자동 캡처·전송 |
 | `win` / `clock` | `window` / `performance.now` | 테스트용 주입 |
 
 ### 프라이버시

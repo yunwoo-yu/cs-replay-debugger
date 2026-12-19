@@ -55,34 +55,34 @@ export function TimelineScrubber({
   const laneCount = Math.max(1, laneLastPct.length);
 
   return (
-    <section className="shrink-0 rounded-xl border border-line bg-panel px-3 py-2.5">
+    <section className="shrink-0 bg-panel px-3 py-2.5">
       {/* 컨트롤 */}
       <div className="mb-2 flex items-center gap-2">
         <button
           type="button"
           onClick={onTogglePlay}
           aria-label={playing ? '일시정지' : '재생'}
-          className="flex h-8 w-8 items-center justify-center rounded-full bg-gradient-to-br from-sky-500 to-indigo-500 text-white shadow-md shadow-sky-500/25 transition hover:brightness-110"
+          className="flex h-7 w-7 items-center justify-center rounded-full bg-ink text-white transition hover:bg-accent-2"
         >
-          {playing ? <IconPause size={14} /> : <IconPlay size={14} />}
+          {playing ? <IconPause size={13} /> : <IconPlay size={13} />}
         </button>
         <button
           type="button"
           onClick={onRestart}
           aria-label="처음으로"
-          className="flex h-7 w-7 items-center justify-center rounded-md border border-line-2 bg-panel-2 text-muted transition hover:text-ink"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted transition hover:bg-panel-2 hover:text-ink"
         >
           <IconRestart size={13} />
         </button>
 
-        <div className="ml-1 flex items-center gap-1 rounded-lg border border-line-2 bg-canvas/60 p-0.5">
+        <div className="ml-1 flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => prevFinding && onSelectFinding(prevFinding)}
             disabled={!prevFinding}
             aria-label="이전 장애 마커"
             title={prevFinding ? `이전 마커: ${prevFinding.title}` : '이전 마커 없음'}
-            className="flex h-6 w-6 items-center justify-center rounded text-rose-300 transition hover:bg-rose-400/15 disabled:opacity-30"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted transition hover:bg-panel-2 hover:text-ink disabled:opacity-30"
           >
             <IconPrev size={13} />
           </button>
@@ -93,7 +93,7 @@ export function TimelineScrubber({
             disabled={!nextFinding}
             aria-label="다음 장애 마커"
             title={nextFinding ? `다음 마커: ${nextFinding.title}` : '다음 마커 없음'}
-            className="flex h-6 w-6 items-center justify-center rounded text-rose-300 transition hover:bg-rose-400/15 disabled:opacity-30"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted transition hover:bg-panel-2 hover:text-ink disabled:opacity-30"
           >
             <IconNext size={13} />
           </button>
@@ -101,18 +101,18 @@ export function TimelineScrubber({
 
         <div className="ml-auto flex items-center gap-2">
           <span className="font-mono text-[12px] tabular-nums text-ink" data-testid="scrubber-time">
-            <span className="text-sky-300">{formatClock(time)}</span>
+            <span>{formatClock(time)}</span>
             <span className="text-dim"> / {formatClock(session.durationMs)}</span>
           </span>
-          <div className="flex items-center gap-0.5 rounded-lg border border-line-2 bg-canvas/60 p-0.5">
+          <div className="flex items-center gap-0.5">
             {SPEEDS.map((value) => (
               <button
                 key={value}
                 type="button"
                 onClick={() => onSpeed(value)}
                 aria-pressed={speed === value}
-                className={`rounded px-1.5 py-0.5 font-mono text-[10.5px] font-semibold transition ${
-                  speed === value ? 'bg-sky-500/25 text-sky-200' : 'text-dim hover:text-ink'
+                className={`rounded px-1.5 py-0.5 font-mono text-[10.5px] font-medium transition ${
+                  speed === value ? 'bg-ink text-white' : 'text-dim hover:bg-panel-2 hover:text-ink'
                 }`}
               >
                 {value}x
@@ -132,8 +132,8 @@ export function TimelineScrubber({
             aria-label={`마커: ${finding.title}`}
             title={`${formatClock(finding.t)} · ${finding.title}`}
             style={{ left: `${markerPct}%`, top: lane * LANE_STEP, backgroundColor: RULE_COLORS[finding.rule] }}
-            className={`absolute flex h-3.5 w-3.5 -translate-x-1/2 items-center justify-center rounded-full text-[8px] font-black text-slate-950 transition hover:z-10 hover:scale-125 ${
-              activeFindingId === finding.id ? 'z-10 scale-110 ring-2 ring-white' : 'ring-2 ring-panel'
+            className={`absolute flex h-3.5 w-3.5 -translate-x-1/2 items-center justify-center rounded-full text-[8px] font-black text-white transition hover:z-10 hover:scale-125 ${
+              activeFindingId === finding.id ? 'z-10 scale-110 ring-2 ring-ink ring-offset-1' : 'ring-2 ring-panel'
             }`}
           >
             !
@@ -162,13 +162,13 @@ export function TimelineScrubber({
           aria-label="타임라인 위치"
           className="scrubber relative z-10"
           style={{
-            background: `linear-gradient(to right, #38bdf8 0%, #38bdf8 ${pct}%, #1c2a3f ${pct}%, #1c2a3f 100%)`,
+            background: `linear-gradient(to right, #18181b 0%, #18181b ${pct}%, #e4e4e7 ${pct}%, #e4e4e7 100%)`,
           }}
         />
       </div>
 
-      {/* 탐지 신호 칩 */}
-      <div className="scroll-thin mt-2 flex max-h-[48px] flex-wrap gap-1 overflow-y-auto">
+      {/* 탐지 신호 목록 */}
+      <div className="scroll-thin mt-2 flex max-h-[48px] flex-wrap gap-x-3 gap-y-1 overflow-y-auto">
         {findings.length === 0 ? (
           <span className="text-[10.5px] text-dim">규칙 엔진이 감지한 장애 신호가 없습니다.</span>
         ) : (
@@ -177,14 +177,14 @@ export function TimelineScrubber({
               key={finding.id}
               type="button"
               onClick={() => onSelectFinding(finding)}
-              className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10.5px] font-medium transition ${
-                activeFindingId === finding.id ? 'border-white/40 bg-white/10 text-white' : 'border-line-2 bg-panel-2 text-muted hover:text-ink'
+              className={`inline-flex items-center gap-1 border-b-2 px-0.5 py-0.5 text-[10.5px] font-medium transition ${
+                activeFindingId === finding.id ? 'border-ink text-ink' : 'border-transparent text-muted hover:text-ink'
               }`}
               title={finding.title}
             >
               <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: RULE_COLORS[finding.rule] }} />
               <span className="font-mono text-dim">{formatClock(finding.t)}</span>
-              <span style={{ color: activeFindingId === finding.id ? '#fff' : RULE_COLORS[finding.rule] }}>{RULE_LABELS[finding.rule]}</span>
+              <span>{RULE_LABELS[finding.rule]}</span>
             </button>
           ))
         )}
