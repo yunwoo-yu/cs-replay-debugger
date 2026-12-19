@@ -2,7 +2,9 @@ import { z } from 'zod';
 import { detectFindings } from '../lib/detector.ts';
 import { buildFallbackDiagnosis } from '../lib/fallback-diagnosis.ts';
 import { formatClock, formatDuration, stateEventSummary, shortUrl } from '../lib/format.ts';
+import { formatCodeContextForPrompt, resolveCodeContext } from '../lib/scenario-playbooks.ts';
 import { diagnosisCoreSchema, sessionSchema } from '../lib/types.ts';
+import { createUnifiedDiff } from '../lib/unified-diff.ts';
 import type {
   DiagnosisCore,
   DiagnoseResponse,
@@ -97,8 +99,65 @@ export const GEMINI_RESPONSE_SCHEMA = {
         propertyOrdering: ['eventId', 't', 'label', 'why'],
       },
     },
+    fixPatch: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING' },
+        filePath: { type: 'STRING' },
+        reason: { type: 'STRING' },
+        before: { type: 'STRING' },
+        after: { type: 'STRING' },
+        relatedEventIds: { type: 'ARRAY', items: { type: 'STRING' } },
+      },
+      required: ['title', 'filePath', 'reason', 'before', 'after', 'relatedEventIds'],
+      propertyOrdering: ['title', 'filePath', 'reason', 'before', 'after', 'relatedEventIds'],
+    },
+    regressionTest: {
+      type: 'OBJECT',
+      properties: {
+        framework: { type: 'STRING', enum: ['vitest', 'playwright'] },
+        title: { type: 'STRING' },
+        filePath: { type: 'STRING' },
+        summary: { type: 'STRING' },
+        code: { type: 'STRING' },
+        relatedEventIds: { type: 'ARRAY', items: { type: 'STRING' } },
+      },
+      required: ['framework', 'title', 'filePath', 'summary', 'code', 'relatedEventIds'],
+      propertyOrdering: ['framework', 'title', 'filePath', 'summary', 'code', 'relatedEventIds'],
+    },
+    issueDraft: {
+      type: 'OBJECT',
+      properties: {
+        title: { type: 'STRING' },
+        body: { type: 'STRING' },
+        labels: { type: 'ARRAY', items: { type: 'STRING' } },
+      },
+      required: ['title', 'body', 'labels'],
+      propertyOrdering: ['title', 'body', 'labels'],
+    },
+    csReply: {
+      type: 'OBJECT',
+      properties: {
+        subject: { type: 'STRING' },
+        body: { type: 'STRING' },
+      },
+      required: ['subject', 'body'],
+      propertyOrdering: ['subject', 'body'],
+    },
   },
-  required: ['headline', 'severity', 'csSummary', 'rootCause', 'developer', 'recommendedActions', 'timelineHighlights'],
+  required: [
+    'headline',
+    'severity',
+    'csSummary',
+    'rootCause',
+    'developer',
+    'recommendedActions',
+    'timelineHighlights',
+    'fixPatch',
+    'regressionTest',
+    'issueDraft',
+    'csReply',
+  ],
   propertyOrdering: [
     'headline',
     'severity',
@@ -107,6 +166,10 @@ export const GEMINI_RESPONSE_SCHEMA = {
     'developer',
     'recommendedActions',
     'timelineHighlights',
+    'fixPatch',
+    'regressionTest',
+    'issueDraft',
+    'csReply',
   ],
 } as const;
 
@@ -129,7 +192,13 @@ export const DIAGNOSIS_SYSTEM_PROMPT = `너는 웹 서비스의 CS·운영팀과
 9. recommendedActions는 P0(즉시)·P1(이번 스프린트)·P2(개선)로 우선순위를 매기고 audience는 dev / cs / product 중 하나다. CS 액션은 고객 안내와 중복 처리 확인·취소 같은 운영 조치를 적는다.
 10. timelineHighlights는 가장 중요한 3~8개 시점을 eventId와 함께 고른다.
 11. 세션에 신호가 거의 없으면 severity는 low로 하고, 억지로 원인을 만들지 않는다.
-12. 모든 출력 문장은 자연스러운 한국어로 쓴다.`;
+12. 모든 출력 문장은 자연스러운 한국어로 쓴다.
+13. fixPatch는 실제로 적용 가능한 TypeScript 수정안이다. [관련 클라이언트/핸들러 코드 컨텍스트]가 있으면 그 파일 경로·함수명·변수명·API 경로를 그대로 사용한다. before에는 세션에서 관찰된 문제 흐름을 재현하는 기존 코드, after에는 그 문제를 고친 코드를 넣는다. reason에는 어떤 이벤트·상태코드·화면 상태를 어떻게 해결하는 수정인지 eventId와 함께 적는다. 세션에 없는 라이브러리·파일 경로를 지어내지 않는다.
+14. regressionTest는 이 장애의 재발을 막는 실행 가능한 테스트 코드 하나다. framework는 'vitest' 또는 'playwright' 중 하나를 고르고(핸들러 로직은 vitest, 브라우저 UI 흐름은 playwright), 테스트는 세션에서 관찰된 엔드포인트·상태코드·응답 본문·화면 상태를 그대로 재현 조건으로 사용한다. 수정 전 코드에서는 실패하고 after 코드에서는 통과하도록 쓰며, 저장소에 없는 패키지를 import하지 않는다.
+15. issueDraft.title은 110자 이내로 현상과 원인을 구체적으로 적고(예: "[결제·납부] 401 만료 후 ..."), issueDraft.body는 마크다운으로 요약·고객 제보·근본 원인·재현 절차·규칙 엔진 근거(eventId)·기대/실제·수정 방향·환경을 담는다. labels는 'bug'와 관련 규칙을 나타내는 영문 소문자 라벨 1~3개다.
+16. csReply는 CS팀이 고객에게 바로 보낼 수 있는 정중한 한국어 안내문이다. subject는 짧은 제목, body는 인사·확인된 내용(쉬운 말 2줄)·안내와 다음 조치·마무리 인사로 쓴다. 개발 용어(401, 토큰, race condition, eventId, 파일 경로 등)와 내부 구현은 고객 문안에 쓰지 않는다.
+17. fixPatch.relatedEventIds와 regressionTest.relatedEventIds에는 입력에 실제로 존재하는 eventId만 넣는다.
+18. 모든 산출물은 세션에 기록된 실제 사실(엔드포인트·상태코드·화면 문구·시각)만 인용하고 과장하지 않는다.`;
 
 function truncate(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
@@ -179,6 +248,14 @@ export function buildDiagnosisUserPrompt(session: Session, findings: Finding[]):
     lines.push(`    요약: ${finding.summary}`);
     lines.push(`    근거: ${finding.evidence.join(' ; ')}`);
     lines.push(`    관련 이벤트: ${finding.relatedEventIds.join(', ')}`);
+  }
+  lines.push('');
+  lines.push('[관련 클라이언트/핸들러 코드 컨텍스트 — fixPatch의 before/after와 regressionTest의 기준 코드]');
+  const codeContext = formatCodeContextForPrompt(resolveCodeContext(session));
+  if (codeContext === '') {
+    lines.push('- 제공된 코드 컨텍스트 없음. 세션의 엔드포인트·상태코드·화면 필드만 근거로 재현 가능한 TypeScript 클라이언트 핸들러를 제안하라.');
+  } else {
+    lines.push(codeContext);
   }
   lines.push('');
   lines.push('[이벤트 타임라인]');
@@ -251,8 +328,9 @@ function parseJsonFromText(text: string): unknown | undefined {
 /**
  * 모델 응답 후보를 정규화하고 Zod 로 검증한다.
  * - csSummary 가 4줄 이상이면 앞 3줄만 사용 (스키마는 정확히 3줄)
- * - 문자열 앞뒤 공백 제거
- * 검증 실패(필드 누락·타입 오류·3줄 미만)면 null → 결정론적 폴백.
+ * - fixPatch 의 Unified Diff 는 모델이 아니라 서버가 before/after 에서 결정론적으로 계산한다
+ *   (before 와 after 가 같으면 diff 가 비어 스키마 검증에서 탈락 → 결정론적 폴백)
+ * 검증 실패(필드 누락·타입 오류·3줄 미만·산출물 스키마 불일치)면 null → 결정론적 폴백.
  */
 export function parseDiagnosisCandidate(raw: unknown): DiagnosisCore | null {
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
@@ -263,6 +341,15 @@ export function parseDiagnosisCandidate(raw: unknown): DiagnosisCore | null {
       .map((line) => line.trim())
       .filter((line) => line.length > 0)
       .slice(0, 3);
+  }
+  if (candidate.fixPatch && typeof candidate.fixPatch === 'object' && !Array.isArray(candidate.fixPatch)) {
+    const patch = { ...(candidate.fixPatch as Record<string, unknown>) };
+    if (typeof patch.filePath === 'string' && typeof patch.before === 'string' && typeof patch.after === 'string') {
+      const diff = createUnifiedDiff(patch.filePath, patch.before, patch.after);
+      if (diff !== '') patch.diff = diff;
+      else delete patch.diff;
+    }
+    candidate.fixPatch = patch;
   }
   const parsed = diagnosisCoreSchema.safeParse(candidate);
   return parsed.success ? parsed.data : null;
@@ -296,6 +383,14 @@ function groundDiagnosis(diagnosis: DiagnosisCore, session: Session, findings: F
       })),
     },
     timelineHighlights: highlights,
+    fixPatch: {
+      ...diagnosis.fixPatch,
+      relatedEventIds: diagnosis.fixPatch.relatedEventIds.filter((id) => eventIds.has(id)),
+    },
+    regressionTest: {
+      ...diagnosis.regressionTest,
+      relatedEventIds: diagnosis.regressionTest.relatedEventIds.filter((id) => eventIds.has(id)),
+    },
   };
 }
 
@@ -313,7 +408,7 @@ const FALLBACK_WARNINGS: Record<string, string> = {
   no_api_key: 'GEMINI_API_KEY가 설정되지 않아 규칙 엔진 결과를 조합한 결정론적 진단을 사용했습니다.',
   gemini_empty_response: 'Gemini 응답이 비어 있어 결정론적 폴백 진단으로 전환했습니다.',
   gemini_invalid_json: 'Gemini 응답을 JSON으로 해석하지 못해 결정론적 폴백 진단으로 전환했습니다.',
-  gemini_schema_mismatch: 'Gemini 응답이 진단 스키마(3줄 요약·필수 필드)와 맞지 않아 결정론적 폴백 진단으로 전환했습니다.',
+  gemini_schema_mismatch: 'Gemini 응답이 진단 스키마(3줄 요약·수정 패치·회귀 테스트·이슈/CS 초안)와 맞지 않아 결정론적 폴백으로 전환했습니다.',
   gemini_timeout: 'Gemini 응답 시간이 초과되어 결정론적 폴백 진단으로 전환했습니다.',
   gemini_network_error: 'Gemini 호출에 실패해 결정론적 폴백 진단으로 전환했습니다.',
 };

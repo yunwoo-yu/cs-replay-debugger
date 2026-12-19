@@ -1,7 +1,9 @@
 import { detectFindings, isStatusKey, summarizeFindings } from './detector.ts';
+import { buildFallbackWorkflow } from './fallback-workflow.ts';
 import { RULE_LABELS, formatClock, formatDuration, pathnameOf } from './format.ts';
 import type {
   DiagnosisCore,
+  DiagnosisCoreBase,
   DiagnoseSeverity,
   Finding,
   FindingRule,
@@ -638,7 +640,7 @@ export function buildFallbackDiagnosis(session: Session, findings?: Finding[]): 
     why: finding.summary,
   }));
 
-  return {
+  const base: DiagnosisCoreBase = {
     headline,
     severity: headlineSeverity(detected),
     csSummary,
@@ -655,6 +657,10 @@ export function buildFallbackDiagnosis(session: Session, findings?: Finding[]): 
     recommendedActions: buildRecommendedActions(presence, detected, byId),
     timelineHighlights,
   };
+
+  // 결정론적 실무 산출물: 수정 패치 · 회귀 테스트 · GitHub Issue 초안 · CS 회신 문안
+  const workflow = buildFallbackWorkflow(session, detected, base, primary);
+  return { ...base, ...workflow };
 }
 
 

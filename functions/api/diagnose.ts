@@ -20,6 +20,8 @@ function jsonResponse(payload: unknown, status: number): Response {
 /**
  * Cloudflare Pages Function: POST /api/diagnose
  * GEMINI_API_KEY 는 Cloudflare Pages 프로젝트 환경변수(암호화)에만 둔다. 브라우저로 내려보내지 않는다.
+ * 응답에는 핵심 진단과 함께 수정 패치(fixPatch)·회귀 테스트(regressionTest)·GitHub Issue 초안(issueDraft)·
+ * CS 회신 문안(csReply)이 모두 포함된다(키 미설정·오류 시 결정론적 폴백 산출물).
  */
 export async function onRequestPost(context: PagesContext): Promise<Response> {
   const contentLength = Number(context.request.headers.get('content-length') ?? '0');

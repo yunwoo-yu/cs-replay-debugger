@@ -53,6 +53,32 @@ function validGeminiDiagnosis(overrides: Partial<DiagnosisCore> = {}): Diagnosis
       { priority: 'P0', audience: 'cs', action: '중복 납부 2건 확인 후 1건 취소 안내', rationale: '재시도 중복' },
     ],
     timelineHighlights: [{ eventId: 'ev-14', t: 13150, label: '401 확인 요청', why: '토큰 만료' }],
+    fixPatch: {
+      title: '토큰 갱신 후 재조회 결과를 화면에 반영',
+      filePath: 'src/sandbox/SandboxRuntime.tsx',
+      reason: '401 확인 요청 뒤 토큰 갱신·재조회로 받은 PAID 응답을 화면 상태에 반영합니다.',
+      before: 'const data = await retry.json();\nsetLastSync(data);',
+      after: 'const data = await retry.json();\nsetStatusText("납부 완료");\nsetMemo("반영됨");\nsetLastSync(data);',
+      diff: '--- a/src/sandbox/SandboxRuntime.tsx\n+++ b/src/sandbox/SandboxRuntime.tsx\n@@ -1,2 +1,4 @@\n const data = await retry.json();\n-setLastSync(data);\n+setStatusText("납부 완료");\n+setMemo("반영됨");\n+setLastSync(data);',
+      relatedEventIds: ['ev-14', 'ev-18'],
+    },
+    regressionTest: {
+      framework: 'vitest',
+      title: '토큰 만료 복귀 회귀 테스트',
+      filePath: 'src/sandbox/__tests__/donation-return.test.tsx',
+      summary: '401 후 토큰 갱신 1회와 PAID 상태 반영을 검증합니다.',
+      code: "import { describe, it, expect } from 'vitest';\ndescribe('회귀', () => { it('통과', () => { expect(1).toBe(1); }); });",
+      relatedEventIds: ['ev-14'],
+    },
+    issueDraft: {
+      title: '[결제·납부] 토큰 만료 후 완료 미반영',
+      body: '## 요약\n401 만료 후 완료 확인이 반영되지 않았습니다.',
+      labels: ['bug', 'auth'],
+    },
+    csReply: {
+      subject: '고향사랑e음 문의 확인 결과 안내',
+      body: '안녕하세요, 고객님. 확인된 내용을 안내드립니다.',
+    },
     ...overrides,
   };
 }
@@ -249,6 +275,120 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     const body = buildGeminiRequestBody(donation, findings);
     expect(body.systemInstruction.parts[0]?.text).toContain('csSummary는 정확히 3개의 문자열');
     expect(body.generationConfig.temperature).toBe(0.2);
+  });
+});
+
+describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', () => {
+  it('프롬프트에 시나리오의 실제 핸들러 코드 컨텍스트가 포함된다', () => {
+    const findings = detectFindings(donation);
+    const prompt = buildDiagnosisUserPrompt(donation, findings);
+    expect(prompt).toContain('[관련 클라이언트/핸들러 코드 컨텍스트');
+    expect(prompt).toContain('src/sandbox/SandboxRuntime.tsx');
+    expect(prompt).toContain('handleReturn');
+    expect(prompt).toContain('const handleReturn = async () => {');
+
+    // 시나리오가 없는 외부 로그 임포트에는 코드 컨텍스트를 붙이지 않는다
+    const genericSession: Session = {
+      ...donation,
+      id: 'imported-log',
+      title: '외부 로그 — log.json',
+      appName: '외부 서비스 로그',
+      scenario: '업로드한 외부 로그',
+      tags: ['imported'],
+      env: { url: '/', source: 'imported' },
+      events: donation.events.map((event) =>
+        event.type === 'network' ? { ...event, url: new URL(event.url).pathname } : event,
+      ),
+    };
+    const genericPrompt = buildDiagnosisUserPrompt(genericSession, findings);
+    expect(genericPrompt).toContain('제공된 코드 컨텍스트 없음');
+    expect(genericPrompt).not.toContain('const handleReturn = async () => {');
+  });
+
+  it('시스템 프롬프트와 응답 스키마에 실무 산출물 항목이 들어 있다', () => {
+    const body = buildGeminiRequestBody(donation, detectFindings(donation));
+    const prompt = body.systemInstruction.parts[0]?.text ?? '';
+    for (const token of ['fixPatch', 'regressionTest', 'issueDraft', 'csReply', 'before', 'after']) {
+      expect(prompt).toContain(token);
+    }
+    const schemaProps = GEMINI_RESPONSE_SCHEMA.properties as Record<string, unknown>;
+    expect(Object.keys(schemaProps)).toEqual(expect.arrayContaining(['fixPatch', 'regressionTest', 'issueDraft', 'csReply']));
+  });
+
+  it('fixPatch.diff 는 모델 응답이 아니라 before/after 에서 서버가 계산한다', async () => {
+    const diagnosis = validGeminiDiagnosis();
+    diagnosis.fixPatch.diff = '모델이 지어낸 diff';
+    const result = await handleDiagnose(
+      { session: donation },
+      { apiKey: 'k', fetchImpl: (async () => geminiOk(diagnosis)) as unknown as typeof fetch },
+    );
+    expect(result.ok && result.source).toBe('gemini');
+    if (!result.ok) return;
+    expect(result.diagnosis.fixPatch.diff).toContain('--- a/src/sandbox/SandboxRuntime.tsx');
+    expect(result.diagnosis.fixPatch.diff).toContain('+setStatusText("납부 완료");');
+    expect(result.diagnosis.fixPatch.diff).not.toBe('모델이 지어낸 diff');
+  });
+
+  it('fixPatch·regressionTest 의 relatedEventIds 에서 세션에 없는 eventId 를 제거한다', async () => {
+    const base = validGeminiDiagnosis();
+    const diagnosis = validGeminiDiagnosis({
+      fixPatch: { ...base.fixPatch, relatedEventIds: ['ev-14', 'ev-999', 'nope', 'ev-18'] },
+      regressionTest: { ...base.regressionTest, relatedEventIds: ['ev-14', 'ev-404'] },
+    });
+    const result = await handleDiagnose(
+      { session: donation },
+      { apiKey: 'k', fetchImpl: (async () => geminiOk(diagnosis)) as unknown as typeof fetch },
+    );
+    expect(result.ok && result.source).toBe('gemini');
+    if (!result.ok) return;
+    expect(result.diagnosis.fixPatch.relatedEventIds).toEqual(['ev-14', 'ev-18']);
+    expect(result.diagnosis.regressionTest.relatedEventIds).toEqual(['ev-14']);
+  });
+
+  it('산출물 스키마가 맞지 않거나 before/after 가 같으면 결정론적 폴백으로 전환한다', async () => {
+    const broken = validGeminiDiagnosis();
+    // @ts-expect-error 필수 산출물 누락을 일부러 만든다
+    delete broken.issueDraft;
+    const result1 = await handleDiagnose(
+      { session: donation },
+      { apiKey: 'k', fetchImpl: (async () => geminiOk(broken)) as unknown as typeof fetch },
+    );
+    expect(result1.ok).toBe(true);
+    if (!result1.ok) return;
+    expect(result1.source).toBe('fallback');
+    expect(result1.fallbackReason).toBe('gemini_schema_mismatch');
+    expect(result1.diagnosis.fixPatch.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
+    expect(result1.diagnosis.regressionTest.code).toContain('confirmDonationAfterReturn');
+    expect(result1.diagnosis.issueDraft.body).toContain('## 요약');
+    expect(result1.diagnosis.csReply.body).toContain('고객님');
+
+    const identical = validGeminiDiagnosis();
+    identical.fixPatch.before = 'const same = true;';
+    identical.fixPatch.after = 'const same = true;';
+    const result2 = await handleDiagnose(
+      { session: donation },
+      { apiKey: 'k', fetchImpl: (async () => geminiOk(identical)) as unknown as typeof fetch },
+    );
+    expect(result2.ok && result2.source).toBe('fallback');
+    if (result2.ok) expect(result2.fallbackReason).toBe('gemini_schema_mismatch');
+  });
+
+  it('API 키가 없을 때의 폴백 산출물이 시나리오 플레이북과 일치한다', async () => {
+    const result = await handleDiagnose({ session: donation }, { apiKey: null });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.diagnosis.fixPatch.after).toContain('confirmDonationAfterReturn');
+    expect(result.diagnosis.fixPatch.diff).toContain('--- a/src/sandbox/SandboxRuntime.tsx');
+    expect(result.diagnosis.regressionTest.code).toContain("from 'vitest'");
+    expect(result.diagnosis.issueDraft.title).toContain('[결제·납부]');
+    expect(result.diagnosis.csReply.body).toContain('안녕하세요, 고객님.');
+  });
+
+  it('코드 컨텍스트가 들어가도 모든 사전 세션 프롬프트가 30,000자 미만이다', () => {
+    for (const session of prerecordedSessions) {
+      const prompt = buildDiagnosisUserPrompt(session, detectFindings(session));
+      expect(prompt.length, session.id).toBeLessThan(30_000);
+    }
   });
 });
 

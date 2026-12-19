@@ -231,7 +231,62 @@ export const timelineHighlightSchema = z.object({
   why: z.string(),
 });
 
-export const diagnosisCoreSchema = z.object({
+// ---------------------------------------------------------------------------
+// 실무 산출물 — 수정 패치 · 회귀 테스트 · GitHub Issue 초안 · CS 회신 문안
+// ---------------------------------------------------------------------------
+
+export const fixPatchSchema = z.object({
+  title: z.string().min(1),
+  /** 수정 대상 파일 경로 (예: src/sandbox/SandboxRuntime.tsx) */
+  filePath: z.string().min(1),
+  /** 수정 이유 — 어떤 증거(eventId·상태코드)를 어떻게 해결하는지 */
+  reason: z.string().min(1),
+  /** 변경 전 코드 (세션에서 관찰된 문제 흐름) */
+  before: z.string().min(1),
+  /** 변경 후 코드 (제안 수정) */
+  after: z.string().min(1),
+  /** before/after 에서 서버가 계산한 Unified Diff */
+  diff: z.string().min(1),
+  relatedEventIds: z.array(z.string()),
+});
+export type FixPatch = z.infer<typeof fixPatchSchema>;
+
+export const regressionTestFrameworkSchema = z.enum(['vitest', 'playwright']);
+export type RegressionTestFramework = z.infer<typeof regressionTestFrameworkSchema>;
+
+export const regressionTestSchema = z.object({
+  framework: regressionTestFrameworkSchema,
+  title: z.string().min(1),
+  filePath: z.string().min(1),
+  summary: z.string(),
+  code: z.string().min(1),
+  relatedEventIds: z.array(z.string()),
+});
+export type RegressionTest = z.infer<typeof regressionTestSchema>;
+
+export const issueDraftSchema = z.object({
+  title: z.string().min(1),
+  body: z.string().min(1),
+  labels: z.array(z.string()).default([]),
+});
+export type IssueDraft = z.infer<typeof issueDraftSchema>;
+
+export const csReplySchema = z.object({
+  subject: z.string().min(1),
+  body: z.string().min(1),
+});
+export type CsReply = z.infer<typeof csReplySchema>;
+
+export const diagnosisWorkflowSchema = z.object({
+  fixPatch: fixPatchSchema,
+  regressionTest: regressionTestSchema,
+  issueDraft: issueDraftSchema,
+  csReply: csReplySchema,
+});
+export type DiagnosisWorkflow = z.infer<typeof diagnosisWorkflowSchema>;
+
+/** 핵심 진단(요약·원인·재현·권장 액션) — 실무 산출물을 제외한 부분 */
+export const diagnosisCoreBaseSchema = z.object({
   headline: z.string().min(1),
   severity: severitySchema,
   /** CS/운영팀용 3줄 요약 (비개발자 언어) */
@@ -249,6 +304,9 @@ export const diagnosisCoreSchema = z.object({
   recommendedActions: z.array(recommendedActionSchema),
   timelineHighlights: z.array(timelineHighlightSchema),
 });
+export type DiagnosisCoreBase = z.infer<typeof diagnosisCoreBaseSchema>;
+
+export const diagnosisCoreSchema = diagnosisCoreBaseSchema.extend(diagnosisWorkflowSchema.shape);
 
 export type DiagnosisCore = z.infer<typeof diagnosisCoreSchema>;
 
