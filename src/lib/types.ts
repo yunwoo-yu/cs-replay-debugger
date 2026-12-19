@@ -76,6 +76,8 @@ const networkEventSchema = z.object({
   durationMs: z.number().nullable(),
   requestBody: z.string().nullable().optional(),
   responseBody: z.string().nullable().optional(),
+  /** 기록 허용 목록에 포함된 요청 헤더 (민감 헤더 값은 마스킹) */
+  requestHeaders: z.record(z.string(), z.string()).nullable().optional(),
   error: z.string().nullable().optional(),
   transport: z.enum(['fetch', 'xhr']).optional(),
 });

@@ -9,17 +9,35 @@ export { createRecorder, createSessionRecorder } from './recorder.ts';
 export type { FetchLike, RecorderHandle, RecorderOptions } from './recorder.ts';
 
 export {
+  BEACON_MAX_BYTES,
   DEFAULT_AUTO_REPORT_COOLDOWN_MS,
   DEFAULT_AUTO_REPORT_TRIGGERS,
+  PENDING_SESSIONS_KEY,
+  PENDING_SESSIONS_MAX_BYTES,
+  PENDING_SESSIONS_MAX_ENTRIES,
+  clearPendingSessions,
+  enqueuePendingSession,
+  flushPendingSessions,
+  readPendingSessions,
   sendSession,
 } from './auto-report.ts';
-export type { AutoReportOptions, AutoReportTrigger, SendSessionOptions } from './auto-report.ts';
+export type {
+  AutoReportOptions,
+  AutoReportTrigger,
+  FlushPendingOptions,
+  PendingQueueOptions,
+  PendingSessionEntry,
+  SendSessionOptions,
+  SessionSendError,
+} from './auto-report.ts';
 
 export {
   REDACTED,
   formatConsoleArgs,
   isSensitiveInputElement,
   isSensitiveKey,
+  maskFormEncoded,
+  maskSensitiveText,
   maskSensitiveValue,
   maskValue,
   sanitizeBody,
@@ -31,10 +49,14 @@ export { diffSnapshots, flattenSnapshot, labelForStatePath } from './state-diff.
 export {
   buildSessionExport,
   downloadSessionJson,
+  downloadTextWithFallback,
   exportSessionJson,
+  exportSessionJsonCompact,
+  isInAppBrowser,
   sessionFileName,
   slugifyForFilename,
 } from './session-export.ts';
+export type { DownloadResult } from './session-export.ts';
 
 export type {
   ClickEvent,

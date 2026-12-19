@@ -2,7 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   buildSessionExport,
   downloadSessionJson,
+  downloadTextWithFallback,
   exportSessionJson,
+  exportSessionJsonCompact,
+  isInAppBrowser,
   sessionFileName,
   slugifyForFilename,
 } from '../src/session-export.ts';
@@ -35,6 +38,27 @@ describe('session export', () => {
     expect(parsed.exportedAt).toBe('2026-12-20T01:00:00.000Z');
     expect(parsed.session).toEqual(session);
     expect(json.startsWith('{\n')).toBe(true);
+  });
+
+  it('exportSessionJsonCompact 는 들여쓰기 없는 한 줄 JSON 이다 (H-3)', () => {
+    const session = sampleSession();
+    const compact = exportSessionJsonCompact(session, '2026-12-20T01:00:00.000Z');
+    expect(compact).not.toContain('\n');
+    expect(compact.length).toBeLessThan(exportSessionJson(session, '2026-12-20T01:00:00.000Z').length);
+    const parsed = JSON.parse(compact) as { format: string; session: Session };
+    expect(parsed.format).toBe('cs-replay-session');
+    expect(parsed.session).toEqual(session);
+  });
+
+  it('isInAppBrowser 는 카카오/인스타/네이버 인앱과 iOS WKWebView·Android WebView 를 판별한다', () => {
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 11.0.0')).toBe(true);
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 340.0')).toBe(true);
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 NAVER(inapp; search; 1.0)')).toBe(true);
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148')).toBe(true);
+    expect(isInAppBrowser('Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/120.0.0.0 Mobile Safari/537.36')).toBe(true);
+    expect(isInAppBrowser('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36')).toBe(false);
+    expect(isInAppBrowser('Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36')).toBe(false);
+    expect(isInAppBrowser('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1')).toBe(false);
   });
 
   it('buildSessionExport 는 순수 래퍼 객체를 반환하고 exportedAt 기본값은 ISO 문자열이다', () => {
@@ -85,6 +109,45 @@ describe('session export', () => {
 
       appendSpy.mockRestore();
       clickSpy.mockRestore();
+    });
+
+    it('인앱 브라우저에서는 navigator.share(File) → 새 탭 → 클립보드 순으로 폴백한다', async () => {
+      const createObjectURL = vi.fn((_blob: Blob) => 'blob:inapp-test');
+      const revokeObjectURL = vi.fn();
+      URL.createObjectURL = createObjectURL as unknown as typeof URL.createObjectURL;
+      URL.revokeObjectURL = revokeObjectURL as unknown as typeof URL.revokeObjectURL;
+      const ua = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 11.0.0';
+      const session = sampleSession();
+
+      // 1) share 성공
+      const share = vi.fn(async () => {});
+      const canShare = vi.fn(() => true);
+      Object.defineProperty(navigator, 'share', { value: share, configurable: true, writable: true });
+      Object.defineProperty(navigator, 'canShare', { value: canShare, configurable: true, writable: true });
+      const result1 = await downloadSessionJson(session, 'my-session.json', '2026-12-20T01:00:00.000Z', { userAgent: ua, win: window });
+      expect(result1).toBe('share');
+      expect(share).toHaveBeenCalledTimes(1);
+      const shareArg = (share.mock.calls[0] as unknown as [{ files: File[]; title: string }])[0];
+      expect(shareArg.files[0]?.name).toBe('my-session.json');
+      expect(shareArg.files[0]?.type).toBe('application/json');
+
+      // 2) share 없음 → 새 탭
+      Reflect.deleteProperty(navigator as unknown as Record<string, unknown>, 'share');
+      const openSpy = vi.spyOn(window, 'open').mockReturnValue({} as Window);
+      const result2 = await downloadTextWithFallback('a.json', '{}', 'application/json', { userAgent: ua, win: window });
+      expect(result2).toBe('new-tab');
+      expect(openSpy).toHaveBeenCalledWith('blob:inapp-test', '_blank');
+
+      // 3) 새 탭도 차단 → 클립보드
+      openSpy.mockReturnValue(null);
+      const writeText = vi.fn(async () => {});
+      Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true, writable: true });
+      const result3 = await downloadTextWithFallback('a.json', '{"a":1}', 'application/json', { userAgent: ua, win: window });
+      expect(result3).toBe('clipboard');
+      expect(writeText).toHaveBeenCalledWith('{"a":1}');
+      openSpy.mockRestore();
+      Reflect.deleteProperty(navigator as unknown as Record<string, unknown>, 'clipboard');
+      Reflect.deleteProperty(navigator as unknown as Record<string, unknown>, 'canShare');
     });
   });
 });

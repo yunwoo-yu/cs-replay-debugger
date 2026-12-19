@@ -65,6 +65,8 @@ export interface NetworkEvent {
   durationMs: number | null;
   requestBody?: string | null;
   responseBody?: string | null;
+  /** 기록 허용 목록에 포함된 요청 헤더 (민감 헤더 값은 마스킹) */
+  requestHeaders?: Record<string, string> | null;
   error?: string | null;
   transport?: 'fetch' | 'xhr';
 }

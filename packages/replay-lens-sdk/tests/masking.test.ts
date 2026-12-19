@@ -4,17 +4,42 @@ import {
   formatConsoleArgs,
   isSensitiveInputElement,
   isSensitiveKey,
+  maskFormEncoded,
+  maskSensitiveText,
   maskValue,
   sanitizeBody,
   stripSensitiveQuery,
 } from '../src/masking.ts';
 
 describe('masking', () => {
-  it('민감 키 이름을 판별한다', () => {
-    for (const key of ['password', 'accessToken', 'refresh_token', 'authorization', 'rrno', 'cardNumber', 'phone', '주민번호']) {
+  it('민감 키 이름을 판별한다 (API 키·OTP·cc-* autocomplete 포함)', () => {
+    for (const key of [
+      'password',
+      'accessToken',
+      'refresh_token',
+      'authorization',
+      'rrno',
+      'cardNumber',
+      'phone',
+      '주민번호',
+      'x-api-key',
+      'apiKey',
+      'api_key',
+      'accessKey',
+      'access_key',
+      'privateKey',
+      'private_key',
+      'otp',
+      'one-time-code',
+      'one_time',
+      'cc-number',
+      'cc-csc',
+      'cc-exp',
+      'creditCard',
+    ]) {
       expect(isSensitiveKey(key), key).toBe(true);
     }
-    for (const key of ['amount', 'orderId', 'email', 'region', 'status']) {
+    for (const key of ['amount', 'orderId', 'email', 'region', 'status', 'idempotency-key', 'page']) {
       expect(isSensitiveKey(key), key).toBe(false);
     }
   });
@@ -39,14 +64,67 @@ describe('masking', () => {
     expect((masked.items as Array<Record<string, unknown>>)[0]?.cardNumber).toBe(REDACTED);
   });
 
-  it('URL 쿼리스트링의 민감 키만 마스킹한다', () => {
+  it('URL 쿼리스트링·해시의 민감 키만 마스킹하고 상대 URL 은 원래 경로를 유지한다 (L-8)', () => {
     expect(stripSensitiveQuery('https://a.test/cb?token=abc123&page=2&refreshToken=xyz')).toBe(
       'https://a.test/cb?token=%5BREDACTED%5D&page=2&refreshToken=%5BREDACTED%5D',
     );
     expect(stripSensitiveQuery('/api/orders?id=77&mode=list')).toBe('/api/orders?id=77&mode=list');
+    // 상대 URL 에 http://localhost 를 붙이지 않는다
+    expect(stripSensitiveQuery('/api/me?token=abc')).toBe('/api/me?token=%5BREDACTED%5D');
+    expect(stripSensitiveQuery('/api/me?token=abc')).not.toContain('localhost');
+    // OAuth hash 토큰
+    expect(stripSensitiveQuery('https://auth.example/callback#access_token=SECRET&token_type=bearer')).toBe(
+      'https://auth.example/callback#access_token=%5BREDACTED%5D&token_type=bearer',
+    );
+    // hash 라우팅 내부 쿼리
+    expect(stripSensitiveQuery('/#/cb?access_token=SECRET&page=1')).toBe('/#/cb?access_token=%5BREDACTED%5D&page=1');
+    expect(stripSensitiveQuery('/api/me?api_key=K-123&x=1')).toBe('/api/me?api_key=%5BREDACTED%5D&x=1');
   });
 
-  it('JSON 본문을 마스킹하고 길이를 자른다', () => {
+  it('form-urlencoded(URLSearchParams) 본문의 민감 키를 마스킹한다 (H-1)', () => {
+    const body = new URLSearchParams({ email: 'a@b.com', password: 'hunter2', token: 'tok-abc' }).toString();
+    const masked = sanitizeBody(body);
+    expect(masked).toContain('email=a%40b.com');
+    expect(masked).toContain('password=%5BREDACTED%5D');
+    expect(masked).toContain('token=%5BREDACTED%5D');
+    expect(masked).not.toContain('hunter2');
+    expect(masked).not.toContain('tok-abc');
+    expect(maskFormEncoded('page=2&api_key=K123&q=abc')).toBe('page=2&api_key=%5BREDACTED%5D&q=abc');
+  });
+
+  it('XML 태그와 문자열 내 key=value 패턴을 마스킹한다 (H-1)', () => {
+    const xml = '<login><user>kim</user><password>hunter2</password><token>abc</token><otp>123456</otp></login>';
+    const masked = sanitizeBody(xml);
+    expect(masked).toContain('<user>kim</user>');
+    expect(masked).toContain('<password>[REDACTED]</password>');
+    expect(masked).toContain('<token>[REDACTED]</token>');
+    expect(masked).toContain('<otp>[REDACTED]</otp>');
+    expect(masked).not.toContain('hunter2');
+    expect(masked).not.toContain('123456');
+
+    const text = 'login failed password=hunter2&token=abc123 user=kim';
+    const maskedText = sanitizeBody(text);
+    expect(maskedText).toContain('password=[REDACTED]');
+    expect(maskedText).toContain('token=[REDACTED]');
+    expect(maskedText).toContain('user=kim');
+    expect(maskedText).not.toContain('hunter2');
+  });
+
+  it('이중 인코딩된 JSON·URL 인코딩 JSON 내부까지 마스킹한다 (H-1)', () => {
+    const outer = JSON.stringify({ payload: JSON.stringify({ password: 'hunter2', apiKey: 'K-123', ok: true }) });
+    const masked = sanitizeBody(outer);
+    expect(masked).not.toContain('hunter2');
+    expect(masked).not.toContain('K-123');
+    expect(masked).toContain('apiKey');
+    expect(masked).toContain('true');
+
+    const urlEncoded = encodeURIComponent(JSON.stringify({ access_token: 'SECRET', amount: 10 }));
+    const maskedInner = maskValue(urlEncoded) as string;
+    expect(maskedInner).not.toContain('SECRET');
+    expect(maskedInner).toContain('amount');
+  });
+
+  it('JSON 본문을 마스킹하고, 길이를 넘으면 JSON 구조와 상태 키를 유지한 채 줄인다 (L-5)', () => {
     const body = JSON.stringify({ email: 'a@b.c', password: 'pw', nested: { token: 't' } });
     const sanitized = sanitizeBody(body);
     expect(sanitized).toContain('"email":"a@b.c"');
@@ -55,9 +133,21 @@ describe('masking', () => {
     expect(sanitizeBody('x'.repeat(50), 10)).toBe('xxxxxxxxxx…');
     expect(sanitizeBody('   ')).toBeNull();
     expect(sanitizeBody(undefined)).toBeNull();
+
+    const longJson = JSON.stringify({
+      status: 'PAID',
+      message: '완료',
+      items: Array.from({ length: 50 }, (_, i) => ({ id: i, note: 'n'.repeat(200), token: 'secret' })),
+    });
+    const cut = sanitizeBody(longJson, 400);
+    expect(cut).not.toBeNull();
+    expect(cut!.length).toBeLessThanOrEqual(400);
+    const parsed = JSON.parse(cut!) as Record<string, unknown>;
+    expect(parsed.status).toBe('PAID');
+    expect(cut).not.toContain('secret');
   });
 
-  it('입력 요소 민감 여부: password 타입, data-sensitive, 이름 패턴', () => {
+  it('입력 요소 민감 여부: password/email/tel 타입, data-sensitive, 이름·autocomplete 패턴', () => {
     const make = (attrs: Record<string, string>) => ({
       type: attrs.type,
       name: attrs.name,
@@ -66,14 +156,28 @@ describe('masking', () => {
       getAttribute: (n: string) => attrs[n] ?? null,
     });
     expect(isSensitiveInputElement(make({ type: 'password', name: 'x' }))).toBe(true);
+    expect(isSensitiveInputElement(make({ type: 'email', name: 'x' }))).toBe(true);
+    expect(isSensitiveInputElement(make({ type: 'tel', name: 'x' }))).toBe(true);
     expect(isSensitiveInputElement(make({ type: 'text', 'data-sensitive': 'true' }))).toBe(true);
     expect(isSensitiveInputElement(make({ type: 'text', name: 'userPassword' }))).toBe(true);
+    expect(isSensitiveInputElement(make({ type: 'text', autocomplete: 'cc-number', name: 'x' }))).toBe(true);
+    expect(isSensitiveInputElement(make({ type: 'text', autocomplete: 'cc-csc', name: 'x' }))).toBe(true);
+    expect(isSensitiveInputElement(make({ type: 'text', autocomplete: 'one-time-code', name: 'x' }))).toBe(true);
     expect(isSensitiveInputElement(make({ type: 'text', name: 'amount', id: 'amount' }))).toBe(false);
   });
 
-  it('콘솔 인자를 안전한 문자열로 만든다', () => {
+  it('콘솔 인자의 문자열·Error 메시지에서도 민감 쿼리/토큰을 마스킹한다 (H-1)', () => {
     expect(formatConsoleArgs(['결제 실패', new Error('boom'), { token: 'abc', ok: true }])).toBe(
       '결제 실패 Error: boom {"token":"[REDACTED]","ok":true}',
     );
+    const masked = formatConsoleArgs(['GET /api/me?token=SECRET failed', new Error('password=hunter2')]);
+    expect(masked).not.toContain('SECRET');
+    expect(masked).not.toContain('hunter2');
+    expect(masked).toContain('[REDACTED]');
+
+    const text = maskSensitiveText('Authorization: Bearer eyJabc.def.ghi {"apiKey":"K-123"} otp=123456');
+    expect(text).not.toContain('eyJabc');
+    expect(text).not.toContain('K-123');
+    expect(text).not.toContain('123456');
   });
 });

@@ -258,7 +258,7 @@ describe('recorder SDK', () => {
     const network = recorder.stop().events.find((e): e is NetworkEvent => e.type === 'network');
     expect(network?.method).toBe('GET');
     expect(network?.transport).toBe('xhr');
-    expect(network?.url).toBe('http://localhost/api/legacy?token=%5BREDACTED%5D');
+    expect(network?.url).toBe('/api/legacy?token=%5BREDACTED%5D');
     expect(network?.status).toBe(200);
     expect(network?.responseBody).toBe('{"ok":true,"token":"[REDACTED]"}');
     expect(network?.durationMs).toBe(42);
