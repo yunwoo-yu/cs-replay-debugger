@@ -1,4 +1,4 @@
-import type { FetchLike } from '../sdk/recorder.ts';
+import type { FetchLike } from '@replay-lens/sdk';
 
 /**
  * 라이브 샌드박스용 가상 네트워크(transport).

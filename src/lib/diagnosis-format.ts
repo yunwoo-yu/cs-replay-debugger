@@ -1,3 +1,4 @@
+import { buildSessionExport } from '@replay-lens/sdk';
 import { actorLabel, formatClock, formatDuration, RULE_LABELS } from './format.ts';
 import type {
   DiagnosisCore,
@@ -5,8 +6,9 @@ import type {
   DiagnosisSource,
   Finding,
   Session,
-  SessionExport,
 } from './types.ts';
+
+export { buildSessionExport };
 
 export interface ReportMeta {
   generatedAt: string;
@@ -46,15 +48,6 @@ export function buildDiagnosisExport(
     findings,
     source: meta.source,
     model: meta.model,
-  };
-}
-
-export function buildSessionExport(session: Session, exportedAt: string): SessionExport {
-  return {
-    format: 'cs-replay-session',
-    version: 1,
-    exportedAt,
-    session,
   };
 }
 

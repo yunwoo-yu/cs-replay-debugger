@@ -31,21 +31,24 @@ export function isSensitiveInputElement(el: {
  * 임의의 JSON 값에서 민감 키의 값을 [REDACTED] 로 바꾼 사본을 돌려준다.
  * 순환 참조·깊이 초과는 안전하게 잘라 낸다.
  */
-export function maskValue(value: unknown, depth = 0): unknown {
+export function maskSensitiveValue(value: unknown, depth = 0): unknown {
   if (depth > 12) return '[TRUNCATED]';
   if (value === null || value === undefined) return value;
   if (typeof value === 'string') return stripSensitiveQuery(value);
   if (typeof value === 'number' || typeof value === 'boolean') return value;
-  if (Array.isArray(value)) return value.slice(0, 200).map((item) => maskValue(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, 200).map((item) => maskSensitiveValue(item, depth + 1));
   if (typeof value === 'object') {
     const out: Record<string, unknown> = {};
     for (const [key, v] of Object.entries(value as Record<string, unknown>)) {
-      out[key] = isSensitiveKey(key) ? REDACTED : maskValue(v, depth + 1);
+      out[key] = isSensitiveKey(key) ? REDACTED : maskSensitiveValue(v, depth + 1);
     }
     return out;
   }
   return String(value);
 }
+
+/** `maskSensitiveValue` 의 짧은 별칭 (기존 코드 호환용) */
+export const maskValue = maskSensitiveValue;
 
 /** URL 쿼리스트링 중 민감 키의 값만 [REDACTED] 로 치환 */
 export function stripSensitiveQuery(rawUrl: string): string {
@@ -76,7 +79,7 @@ export function sanitizeBody(body: string | null | undefined, maxLength = 2000):
   let output: string;
   try {
     const parsed = JSON.parse(trimmed) as unknown;
-    output = JSON.stringify(maskValue(parsed));
+    output = JSON.stringify(maskSensitiveValue(parsed));
   } catch {
     output = stripSensitiveQuery(trimmed);
   }
@@ -92,7 +95,7 @@ export function formatConsoleArgs(args: unknown[]): string {
       if (arg instanceof Error) return `${arg.name}: ${arg.message}`;
       if (typeof arg === 'number' || typeof arg === 'boolean' || arg === null || arg === undefined) return String(arg);
       try {
-        return JSON.stringify(maskValue(arg));
+        return JSON.stringify(maskSensitiveValue(arg));
       } catch {
         return String(arg);
       }

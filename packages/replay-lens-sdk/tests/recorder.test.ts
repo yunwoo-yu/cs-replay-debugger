@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createRecorder } from '../recorder.ts';
-import type { NetworkEvent, SessionEvent } from '../../lib/types.ts';
+import { createRecorder } from '../src/recorder.ts';
+import type { NetworkEvent, SessionEvent } from '../src/types.ts';
 
 const flush = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

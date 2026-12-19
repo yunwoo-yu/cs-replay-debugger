@@ -7,7 +7,7 @@ import {
   maskValue,
   sanitizeBody,
   stripSensitiveQuery,
-} from '../masking.ts';
+} from '../src/masking.ts';
 
 describe('masking', () => {
   it('민감 키 이름을 판별한다', () => {

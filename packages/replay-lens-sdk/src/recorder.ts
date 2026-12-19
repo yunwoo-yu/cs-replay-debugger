@@ -1,4 +1,4 @@
-import { diffSnapshots } from '../lib/state-diff.ts';
+import { diffSnapshots } from './state-diff.ts';
 import type {
   ConsoleLevel,
   NetworkEvent,
@@ -6,7 +6,7 @@ import type {
   SessionEvent,
   StateEvent,
   UiSnapshot,
-} from '../lib/types.ts';
+} from './types.ts';
 import {
   REDACTED,
   formatConsoleArgs,
@@ -137,7 +137,7 @@ interface XhrMeta {
 
 type PatchedXhr = XMLHttpRequest & { __replayMeta?: XhrMeta; __replayEventId?: string };
 
-export function createRecorder(options: RecorderOptions): RecorderHandle {
+export function createSessionRecorder(options: RecorderOptions): RecorderHandle {
   const win = options.win ?? (typeof window !== 'undefined' ? window : undefined);
   const clock = options.clock ?? defaultClock;
   const captureNetwork = options.captureNetwork !== false;
@@ -690,3 +690,6 @@ export function createRecorder(options: RecorderOptions): RecorderHandle {
     },
   };
 }
+
+/** 이전 이름 호환용 별칭. 새 코드에서는 createSessionRecorder 를 사용하세요. */
+export const createRecorder = createSessionRecorder;

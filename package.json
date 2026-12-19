@@ -6,7 +6,8 @@
   "description": "AI 장애·CS 리플레이 진단기 — 브라우저 세션 리코더 SDK, 결정론적 패턴 탐지기, Gemini 기반 CS/개발자 진단 리포트",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "npm run typecheck && npm run build:sdk && vite build",
+    "build:sdk": "tsc -p packages/replay-lens-sdk/tsconfig.build.json",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import type {
+  Session as SdkSession,
+  SessionEvent as SdkSessionEvent,
+  SessionExport as SdkSessionExport,
+  UiSnapshot as SdkUiSnapshot,
+} from '@replay-lens/sdk';
 
 /**
  * 공용 데이터 계약.
@@ -295,3 +301,14 @@ export const diagnosisExportSchema = z.object({
   model: z.string().nullable(),
 });
 export type DiagnosisExport = z.infer<typeof diagnosisExportSchema>;
+
+// ---------------------------------------------------------------------------
+// SDK 패키지(packages/replay-lens-sdk, 무의존성 순수 타입)와 구조적 일치 보장
+// 어느 한쪽 필드 이름·옵셔널 여부가 바뀌면 컴파일 에러가 난다.
+// ---------------------------------------------------------------------------
+type AssertTrue<T extends true> = T;
+type MutuallyAssignable<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+export type _SdkSessionParity = AssertTrue<MutuallyAssignable<SdkSession, Session>>;
+export type _SdkSessionEventParity = AssertTrue<MutuallyAssignable<SdkSessionEvent, SessionEvent>>;
+export type _SdkSessionExportParity = AssertTrue<MutuallyAssignable<SdkSessionExport, SessionExport>>;
+export type _SdkUiSnapshotParity = AssertTrue<MutuallyAssignable<SdkUiSnapshot, UiSnapshot>>;

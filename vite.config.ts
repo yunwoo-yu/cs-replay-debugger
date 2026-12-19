@@ -1,6 +1,7 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
 import { getDiagnoseStatus, handleDiagnose } from './src/server/diagnose-handler.ts';
 
@@ -96,6 +97,12 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
   return {
     plugins: [react(), tailwindcss(), diagnoseApiPlugin(env)],
+    resolve: {
+      alias: {
+        // 앱은 packages/replay-lens-sdk 의 소스를 그대로 사용한다 (빌드 산출물 dist 를 기다리지 않음)
+        '@replay-lens/sdk': fileURLToPath(new URL('./packages/replay-lens-sdk/src/index.ts', import.meta.url)),
+      },
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import type { RecorderHandle } from '../sdk/recorder.ts';
+import type { RecorderHandle } from '@replay-lens/sdk';
 import type { UiSnapshot } from '../lib/types.ts';
 import type { SandboxScenarioId } from './transport.ts';
 

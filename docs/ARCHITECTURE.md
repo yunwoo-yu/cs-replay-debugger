@@ -67,9 +67,13 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 **트레이드오프 — 왜 이벤트 단위 JSON인가**: rrweb식 DOM 덤프는 화면을 픽셀 단위로 재현할 수 있지만 크기·프라이버시(입력값·DOM 텍스트) 부담이 크고, AI 프롬프트에 넣기엔 노이즈가 많다. 대신 “앱이 선언한 화면 상태 + 네트워크 + 사용자 행동”만 남기면 세션당 수~수십 KB로 유지되어 브라우저에서 통째로 다루고 LLM에 넣기에 충분하다. 화면 재현은 완벽한 픽셀 복원 대신 **상태의 재현**을 택했다.
 
-## 4. 리코더 SDK (`src/sdk/recorder.ts`)
+## 4. 리코더 SDK (`packages/replay-lens-sdk/src/recorder.ts`)
 
-프레임워크에 의존하지 않는 단일 파일 수집기다. `createRecorder(options)` → `RecorderHandle`(`start/stop/snapshot/subscribe/captureState/navigate/recordError`).
+프레임워크·런타임 라이브러리에 의존하지 않는 **Zero-dependency 순수 TypeScript 패키지**(`packages/replay-lens-sdk`)다. `createSessionRecorder(options)` → `RecorderHandle`(`start/stop/snapshot/subscribe/captureState/navigate/recordError`). (`createRecorder`는 별칭)
+
+- 앱(`src/`)은 Vite/TypeScript 별칭 `@replay-lens/sdk`로 SDK 소스 엔트리(`packages/replay-lens-sdk/src/index.ts`)를 직접 사용한다.
+- `npm run build:sdk`가 `tsc -p packages/replay-lens-sdk/tsconfig.build.json`으로 ESM `.js` + `.d.ts`를 `packages/replay-lens-sdk/dist`에 생성한다. 런타임 의존성은 0개이며, 앱의 Zod 타입과 SDK의 순수 타입은 `src/lib/types.ts`의 컴파일 타임 검사로 구조적 일치를 보장한다.
+- 세션 내보내기는 `exportSessionJson()` / `downloadSessionJson()` / `buildSessionExport()`(`session-export.ts`)로 제공한다.
 
 ### 4.1 수집 지점과 복원
 
@@ -80,7 +84,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - **입력 합치기**: 같은 필드에 0.8초 이내 연속 입력은 마지막 값으로 합쳐 타이핑 노이즈를 줄인다.
 - `captureState()` 는 동일 스냅샷을 무시하고, 첫 스냅샷은 `initialState` 로 고정(diff 빈 배열), 이후는 `diffSnapshots(prev, next)`.
 
-### 4.2 프라이버시 — 수집 시점 마스킹 (`src/sdk/masking.ts`)
+### 4.2 프라이버시 — 수집 시점 마스킹 (`packages/replay-lens-sdk/src/masking.ts`)
 
 | 대상 | 규칙 |
 | --- | --- |

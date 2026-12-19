@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatClock } from '../lib/format.ts';
 import type { Session } from '../lib/types.ts';
-import { createRecorder, type RecorderHandle } from '../sdk/recorder.ts';
+import { createSessionRecorder, type RecorderHandle } from '@replay-lens/sdk';
 import { runAutoScript } from '../sandbox/auto-script.ts';
 import { SandboxRuntime } from '../sandbox/SandboxRuntime.tsx';
 import { SANDBOX_SCENARIOS, createSandboxTransport, type SandboxScenarioId } from '../sandbox/transport.ts';
@@ -65,7 +65,7 @@ export function SandboxView({ onComplete }: SandboxViewProps) {
     cancelRef.current = false;
     setAutoError(null);
     setAutoRunning(false);
-    const rec = createRecorder({
+    const rec = createSessionRecorder({
       appName: scenario.appName,
       title: `${scenario.title} — 라이브 녹화`,
       scenario: `${scenario.description}`,
