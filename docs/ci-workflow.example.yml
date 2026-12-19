@@ -1,0 +1,22 @@
+# GitHub App 토큰에 workflows 권한이 없어 .github/workflows/ 에 바로 푸시할 수 없었습니다.
+# 저장소를 직접 관리할 때 이 파일을 .github/workflows/ci.yml 로 옮기면 CI가 동작합니다.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
