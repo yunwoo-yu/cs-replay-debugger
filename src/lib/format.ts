@@ -1,0 +1,163 @@
+import type { FindingRule, NetworkEvent, Session, SessionEvent, StateEvent, UiSnapshot } from './types.ts';
+
+/** ms → "0:13.2" 형태의 타임코드 */
+export function formatClock(ms: number): string {
+  const safe = Math.max(0, ms);
+  const totalSeconds = safe / 1000;
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds - minutes * 60;
+  return `${minutes}:${seconds.toFixed(1).padStart(4, '0')}`;
+}
+
+/** ms → "2.8초" */
+export function formatDuration(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined) return '—';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}초`;
+}
+
+export function shortUrl(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl, 'http://localhost');
+    return url.pathname + (url.search ? url.search : '');
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function pathnameOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl, 'http://localhost').pathname;
+  } catch {
+    return rawUrl;
+  }
+}
+
+export function hostOf(rawUrl: string): string {
+  try {
+    return new URL(rawUrl, 'http://localhost').host;
+  } catch {
+    return '';
+  }
+}
+
+export function statusTone(status: number | null, error?: string | null): 'ok' | 'redirect' | 'client' | 'server' | 'pending' {
+  if (status === null) return 'pending';
+  if (status === 0 || error || status >= 500) return 'server';
+  if (status >= 400) return 'client';
+  if (status >= 300) return 'redirect';
+  return 'ok';
+}
+
+export const RULE_LABELS: Record<FindingRule, string> = {
+  auth_failure: '인증 실패',
+  server_error: '서버 오류',
+  client_error: '요청 거절',
+  duplicate_request: '중복 요청',
+  network_delay: '지연',
+  state_mismatch: '상태 불일치',
+  unhandled_error: 'Unhandled Error',
+};
+
+export const RULE_COLORS: Record<FindingRule, string> = {
+  auth_failure: '#f43f5e',
+  server_error: '#ef4444',
+  client_error: '#f59e0b',
+  duplicate_request: '#e879f9',
+  network_delay: '#fbbf24',
+  state_mismatch: '#fb7185',
+  unhandled_error: '#f97316',
+};
+
+export function eventTone(event: SessionEvent): string {
+  if (event.type === 'network') {
+    const tone = statusTone(event.status, event.error);
+    if (tone === 'ok') return '#38bdf8';
+    if (tone === 'redirect') return '#818cf8';
+    if (tone === 'client') return '#f59e0b';
+    if (tone === 'server') return '#f43f5e';
+    return '#64748b';
+  }
+  if (event.type === 'console') return event.level === 'error' ? '#f97316' : event.level === 'warn' ? '#fbbf24' : '#64748b';
+  if (event.type === 'error') return '#ef4444';
+  if (event.type === 'click') return '#34d399';
+  if (event.type === 'input') return '#2dd4bf';
+  if (event.type === 'route') return '#a78bfa';
+  if (event.type === 'state') return '#94a3b8';
+  return '#94a3b8';
+}
+
+export function describeEvent(event: SessionEvent): string {
+  switch (event.type) {
+    case 'click':
+      return `"${event.label}" 클릭`;
+    case 'input':
+      return `${event.label} ${event.sensitive ? '입력(마스킹)' : '입력'}: ${event.value}`;
+    case 'route':
+      return `화면 이동 → ${event.path}`;
+    case 'network':
+      return `${event.method} ${shortUrl(event.url)}`;
+    case 'console':
+      return `console.${event.level} — ${event.message}`;
+    case 'error':
+      return event.kind === 'uncaught' ? `Uncaught Error — ${event.message}` : `Unhandled Rejection — ${event.message}`;
+    case 'state':
+      return stateEventSummary(event);
+  }
+}
+
+export function stateEventSummary(event: StateEvent): string {
+  if (event.diff.length === 0) return `상태 스냅샷 · ${event.snapshot.screen}`;
+  const first = event.diff[0];
+  if (!first) return `상태 변경 · ${event.snapshot.screen}`;
+  const rest = event.diff.length > 1 ? ` 외 ${event.diff.length - 1}건` : '';
+  if (first.kind === 'added') return `${first.label}: ${first.after ?? ''}${rest}`;
+  if (first.kind === 'removed') return `${first.label} 제거${rest}`;
+  return `${first.label}: ${first.before ?? '—'} → ${first.after ?? '—'}${rest}`;
+}
+
+export function networkEventLabel(event: NetworkEvent): string {
+  const status = event.status === null ? '진행 중' : event.status === 0 ? '오류' : String(event.status);
+  return `${event.method} ${pathnameOf(event.url)} → ${status} (${formatDuration(event.durationMs)})`;
+}
+
+/** 시간 t 시점까지의 마지막 상태 스냅샷 (없으면 initialState) */
+export function snapshotAt(session: Session, timeMs: number): UiSnapshot {
+  let current = session.initialState;
+  for (const event of session.events) {
+    if (event.type === 'state' && event.t <= timeMs) current = event.snapshot;
+  }
+  return current;
+}
+
+/** 시간 t 시점까지의 마지막 state 이벤트 */
+export function lastStateEventAt(session: Session, timeMs: number): StateEvent | null {
+  let current: StateEvent | null = null;
+  for (const event of session.events) {
+    if (event.type === 'state' && event.t <= timeMs) current = event;
+  }
+  return current;
+}
+
+/** 시간 t 시점 이전(포함)의 직전 상태 스냅샷 (diff 표시용) */
+export function previousSnapshotBefore(session: Session, timeMs: number): UiSnapshot | null {
+  let previous: UiSnapshot | null = null;
+  let current: UiSnapshot = session.initialState;
+  for (const event of session.events) {
+    if (event.type === 'state' && event.t <= timeMs) {
+      previous = current;
+      current = event.snapshot;
+    }
+  }
+  return previous;
+}
+
+export function sessionLastEventT(session: Session): number {
+  return session.events.reduce((max, event) => Math.max(max, event.t), 0);
+}
+
+export function actorLabel(audience: 'dev' | 'cs' | 'product'): string {
+  if (audience === 'dev') return '개발';
+  if (audience === 'cs') return 'CS·운영';
+  return '기획·모니터링';
+}
