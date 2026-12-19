@@ -1,14 +1,28 @@
-# ReplayLens — AI 장애·CS 리플레이 진단기
+<div align="center">
 
-> “결제 버튼 눌렀는데 안 돼요” — 그 순간의 **화면 · 네트워크 · 상태 Diff** 를 타임라인으로 되감고, 규칙 엔진 + AI로 **CS·운영팀용 3줄 요약**과 **개발자용 재현 스텝·권장 액션**을 뽑아 주는 브라우저 세션 리플레이 진단기
+# ReplayLens
+
+**AI 장애·CS 리플레이 진단기** — “결제 버튼 눌렀는데 안 돼요” 그 순간의 **화면 · 네트워크 · 상태 Diff**를 타임라인으로 되감고, 규칙 엔진 + AI로 **CS·운영팀용 3줄 요약**과 **개발자용 재현 스텝·권장 액션**을 뽑아 주는 브라우저 세션 리플레이 진단기
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+[![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
+[![Zero-dependency SDK](https://img.shields.io/badge/SDK-zero--dependency-22c55e.svg)](packages/replay-lens-sdk)
+[![Tests](https://img.shields.io/badge/tests-80%20passing-brightgreen.svg)](#-로컬-실행--테스트)
+[![E2E](https://img.shields.io/badge/E2E-Playwright%2043%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
+[![AI](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-8E75B2?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
+
+[⚡ 1분 Quickstart](#-1분-quickstart) · [📦 SDK](#-독립-sdk-replay-lens-sdk) · [🧠 핵심 기능](#-핵심-기능) · [🚀 Self-hosting](#-self-hosting) · [🧩 탐지 규칙 커스터마이징](#-탐지-규칙-커스터마이징) · [🤝 Contributing](CONTRIBUTING.md)
+
+</div>
+
+---
 
 웹앱에 가벼운 **브라우저 리코더 SDK**를 붙여 클릭·입력(민감정보 자동 마스킹)·API 요청/응답·콘솔 오류·화면 상태 Diff를 기록하고, **결정론적 규칙 엔진**이 401/5xx·중복 요청·지연·상태 불일치·Unhandled Error를 먼저 확정한 뒤, **Gemini 2.5 Flash(무료 티어) 구조화 출력**이 비개발자 말로 원인을 풀어 줍니다. API 키가 없어도 규칙 엔진 기반 **결정론적 폴백 진단**으로 모든 기능이 오류 없이 동작합니다.
 
+- **독립 SDK 패키지 제공**: [`packages/replay-lens-sdk`](packages/replay-lens-sdk) — React·프레임워크 의존성 0개인 순수 TypeScript 모듈 (ESM + `.d.ts`)
 - **로그인 없이 바로 체험**: 사전 녹화된 실무 장애 세션 5종 + 앱 안의 **라이브 샌드박스**(‘직접 장애 내보기’) 3종
 - **가짜 데모 금지**: 라이브 샌드박스에서 직접 클릭·입력하면 실제 SDK가 그 순간의 `fetch`·클릭·입력·상태 Diff·콘솔 오류를 실시간 녹화 → 즉시 리플레이·AI 진단으로 전환
-- **운영 비용 0원**: Cloudflare Pages(정적 + Pages Functions) + Gemini Flash 무료 티어. 서버 DB·로그 저장소 없음(세션은 브라우저 메모리에서만 처리)
-
----
+- **운영 비용 0원**: Cloudflare Pages(정적 + Pages Functions) 또는 Docker/Node + Gemini Flash 무료 티어. 서버 DB·로그 저장소 없음(세션은 브라우저 메모리에서만 처리)
 
 ## 스크린샷
 
@@ -24,36 +38,112 @@
 | --- | --- |
 | ![샌드박스 녹화](docs/screenshots/05-sandbox-recording.png) | ![라이브 리플레이 진단](docs/screenshots/06-live-replay-diagnosis.png) |
 
-| 모바일 라이브러리 | 모바일 리플레이(스택 레이아웃) |
+| 헤더 ‘SDK 연동’ 모달 — 3줄 연동 코드 원클릭 복사 | 모바일 라이브러리 · 리플레이 |
 | --- | --- |
-| ![모바일 라이브러리](docs/screenshots/07-mobile-library.png) | ![모바일 리플레이](docs/screenshots/08-mobile-replay.png) |
+| ![SDK 연동 모달](docs/screenshots/09-sdk-modal.png) | ![모바일 라이브러리](docs/screenshots/07-mobile-library.png) · ![모바일 리플레이](docs/screenshots/08-mobile-replay.png) |
 
 > 모든 업체명·계정·주문번호는 허구이며, 비밀번호·토큰·전화번호 등 민감값은 리코더 단계에서 `[REDACTED]`로 마스킹되어 저장됩니다.
 
 ---
 
-## 핵심 기능
+## ⚡ 1분 Quickstart
 
-1. **실제 브라우저 리코더 SDK (`src/sdk/recorder.ts`)**
+### 1. 내 앱에 SDK 붙이기 — 3줄 연동
+
+```bash
+# 이 저장소에서 SDK 패키지 빌드 후 내 프로젝트에 로컬 패키지로 설치
+npm run build:sdk
+npm install ./packages/replay-lens-sdk
+```
+
+```ts
+import { createSessionRecorder, downloadSessionJson } from 'replay-lens-sdk';
+
+const recorder = createSessionRecorder({ appName: 'My App' });
+recorder.start();                       // 1) 녹화 시작 — 클릭·입력·fetch/XHR·콘솔·라우트·오류 수집
+// ... 문제 상황 재현 ...
+downloadSessionJson(recorder.stop());   // 2) stop() 후 JSON 다운로드 → 3) ReplayLens에 업로드
+```
+
+- `packages/replay-lens-sdk`는 **런타임 의존성 0개**인 순수 TypeScript 모듈입니다. React·Zod·앱 코드와 무관하게 어떤 프레임워크/바닐라 JS 앱에도 붙일 수 있습니다.
+- 앱을 열면 헤더의 **`SDK 연동`** 버튼에서 같은 코드를 원클릭 복사하고 세션 JSON 업로드로 바로 연결할 수 있습니다.
+
+### 2. 세션 JSON 내보내기
+
+- 위 3줄 코드의 `downloadSessionJson(session)`이 `replaylens-session-<app>.json` 파일을 내려받습니다.
+- 파일 형식은 `{ format: "cs-replay-session", version: 1, exportedAt, session }`이며, 다시 ReplayLens에 업로드하면 그대로 복원됩니다.
+- 파일을 바로 내려받지 않고 문자열로 다룰 때는 `exportSessionJson(session)`을 사용하세요. (`session`은 `recorder.stop()` 또는 `recorder.snapshot()`이 반환하는 순수 JSON 객체)
+
+### 3. ReplayLens에서 리플레이 & AI 진단
+
+1. ReplayLens를 실행합니다 — `npm run dev` (로컬) 또는 [Self-hosting](#-self-hosting) 배포
+2. 헤더 **`JSON 업로드`** 버튼, SDK 모달의 **`세션 JSON 업로드`**, 또는 화면 아무 곳에나 **드래그&드롭**으로 세션 JSON을 엽니다
+3. 타임라인을 되감아 401·5xx·지연·중복 요청·상태 불일치 마커를 확인하고, 규칙 엔진 + AI 진단(CS 3줄 요약 · 개발자 재현 스텝 · 권장 액션)을 확인합니다
+
+---
+
+## 📦 독립 SDK (`replay-lens-sdk`)
+
+[`packages/replay-lens-sdk`](packages/replay-lens-sdk)는 ReplayLens 뷰어와 분리된 **Zero-dependency 순수 TypeScript 패키지**입니다.
+
+```bash
+npm run build:sdk        # packages/replay-lens-sdk/dist — ESM(.js) + 타입 정의(.d.ts)
+npm test                 # SDK 단위 테스트 포함 (Vitest)
+```
+
+| Export | 설명 |
+| --- | --- |
+| `createSessionRecorder(options)` | 브라우저 리코더 생성 → `RecorderHandle` 반환 (`createRecorder`는 별칭) |
+| `recorder.start()` / `recorder.stop()` | 수집 시작 / `fetch`·XHR·console·리스너 원상 복구 후 `Session` 반환 |
+| `recorder.snapshot()` / `recorder.subscribe(fn)` | 현재 세션 스냅샷 / 새 이벤트마다 콜백 수신 |
+| `recorder.captureState(snapshot)` | 앱이 넘긴 화면 상태(`UiSnapshot`)의 Diff를 기록 |
+| `recorder.navigate(path)` / `recorder.recordError(error)` | SPA 라우트 / 사용자 정의 오류 기록 |
+| `maskSensitiveValue(value)` | 민감 키를 재귀적으로 `[REDACTED]` 처리 (`maskValue`는 별칭) |
+| `sanitizeBody(text)` / `stripSensitiveQuery(url)` | 요청·응답 본문 / URL 쿼리스트링 마스킹 |
+| `exportSessionJson(session)` | ReplayLens 업로드용 JSON 문자열 |
+| `downloadSessionJson(session, fileName?)` | 브라우저에서 세션 JSON 파일 다운로드 |
+| `buildSessionExport(session)` | 내보내기 래퍼 객체 |
+| `diffSnapshots(prev, next)` | 두 화면 스냅샷의 Diff 계산 |
+
+**선택 API — 화면 상태 Diff·오류까지 기록**
+
+```ts
+recorder.captureState({
+  screen: '결제 결과', path: '/checkout/complete',
+  fields: { '주문번호': 'ORD-20261220-0001', '상태': '완료 확인 중...' },
+  flags: ['toast: 인증이 만료되었습니다'],
+});
+recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read properties of undefined' });
+```
+
+**수집 항목**: `window.fetch` / `XMLHttpRequest`(메서드·URL·상태코드·소요시간·요청/응답 본문 2KB 컷) · `console.error/warn` · `uncaught error` / `unhandledrejection` · 클릭·입력(민감 필드는 `[REDACTED]`) · SPA 라우트(`pushState`/`replaceState`/`popstate`) · `captureState` 화면 스냅샷 Diff. 자세한 옵션·마스킹 규칙은 [SDK README](packages/replay-lens-sdk/README.md)를 참고하세요.
+
+---
+
+## 🧠 핵심 기능
+
+1. **실제 브라우저 리코더 SDK (`packages/replay-lens-sdk/src/recorder.ts`)**
    - `window.fetch` / `XMLHttpRequest` 인터셉트 — 메서드·URL·상태코드·소요시간·요청/응답 본문(JSON 키 단위 마스킹, 2KB 컷)
    - `console.error/warn`, `window`의 `error`(uncaught)·`unhandledrejection` 수집
    - 클릭(캡처 단계, `data-track`/`aria-label`/텍스트 라벨)·입력(`type=password`·`data-sensitive`·이름 패턴이면 값 `[REDACTED]`)·SPA 라우트(`history.pushState`/`popstate`)
    - 화면 상태 스냅샷 Diff(`captureState` — 화면·경로·필드·토스트/배너 플래그)
    - `stop()` 시 원래 `fetch`·XHR·console·리스너를 **모두 복원**하고 순수 JSON `Session`을 반환. 모든 훅은 try/catch로 감싸 앱 동작을 깨지 않음
    - 선택적 `transport` 주입 — 라이브 샌드박스에서는 진짜 `fetch()` 호출이 가상 네트워크(지연·상태코드·본문)로 흐르므로, SDK의 수집 경로가 가짜 로그 없이 실제로 동작
-2. **라이브 샌드박스 — ‘직접 장애 내보기’ (`src/sandbox/`)**
+2. **뷰어 내 ‘내 앱에 SDK 붙이기’ 모달 (`src/components/SdkModal.tsx`)**
+   - 헤더 **`SDK 연동`** 버튼 → 패키지 빌드·설치 안내, 3줄 연동 코드 **원클릭 복사**, **세션 JSON 업로드** 버튼으로 파일 선택 창까지 바로 연결
+3. **라이브 샌드박스 — ‘직접 장애 내보기’ (`src/sandbox/`)**
    - ① 고향사랑기부: 외부 결제창 복귀 후 401 토큰 만료 → 완료 미반영 → 연타로 중복 납부·500·Unhandled Rejection
    - ② 웰로·웰로비즈 멀티탭 어드민: 다른 탭 로그인으로 쿠키 덮어쓰기 → 승인 401인데 화면엔 “승인 완료” → `/api/me` 401 2연타·Unhandled Rejection
    - ③ 미리주문 마켓: 사전 주문서 만료(410) → 자동 재발급 → 재고 부족(409, 2.4초 지연) → 화면엔 “결제 완료”·Uncaught TypeError, 연타 시 중복 요청·504
    - 버튼을 직접 눌러도 되고, **“자동으로 이 장애를 재현하기”** 로 같은 DOM 클릭·입력을 자동 재생할 수도 있음
-3. **사전 녹화된 실무 장애 세션 5종 (`src/data/sessions.ts`)**
+4. **사전 녹화된 실무 장애 세션 5종 (`src/data/sessions.ts`)**
    - 고향사랑기부 / 멀티탭 어드민 / 장바구니 사전 주문서 / 정기 구독 갱신(5xx 재시도 폭주) / 휴대폰 본인인증(콜백 누락·폴링·504)
    - 각 세션은 14~32개 이벤트(클릭·입력·라우트·네트워크·콘솔·오류·상태 Diff)와 실제 제보 문장으로 구성
-4. **외부 JSON 로그 업로드 (드래그&드롭 / 파일 선택 / 예시 열기)**
+5. **외부 JSON 로그 업로드 (드래그&드롭 / 파일 선택 / 예시 열기)**
    - ReplayLens 세션 내보내기 파일 그대로 복원(round-trip)
    - 일반 서비스 로그 배열 `[{ timestamp, level, message }]` / 접근 로그 `{ method, url, status, durationMs }` 도 세션으로 변환해 같은 규칙 엔진·AI 진단을 적용
    - `public/samples/generic-service-log.json` 예시를 라이브러리의 **“외부 로그 예시 열기”** 로 바로 체험
-5. **결정론적 패턴 탐지기 7종 (`src/lib/detector.ts`)**
+6. **결정론적 패턴 탐지기 7종 (`src/lib/detector.ts`)**
 
    | 규칙 | 기준 | 심각도 |
    | --- | --- | --- |
@@ -66,16 +156,16 @@
    | `unhandled_error` | uncaught error / unhandledrejection (및 콘솔 `Uncaught`/`Unhandled`) | error critical / 콘솔 warning |
 
    같은 세션은 몇 번을 넣어도 같은 결과를 내며, 클라이언트(타임라인 마커)와 서버(진단 프롬프트)가 **같은 함수**를 사용합니다.
-6. **AI 진단 (`src/server/diagnose-handler.ts`)**
-   - Gemini 2.5 Flash 무료 티어 + 구조화 출력(`responseSchema`) — 키는 `/api/*` 서버(Pages Function / Vite dev 미들웨어)에서만 쓰고 브라우저로 내려보내지 않음
+7. **AI 진단 (`src/server/diagnose-handler.ts`)**
+   - Gemini 2.5 Flash 무료 티어 + 구조화 출력(`responseSchema`) — 키는 `/api/*` 서버(Pages Function / Vite dev·preview 미들웨어)에서만 쓰고 브라우저로 내려보내지 않음
    - 출력은 Zod로 검증: ① **CS·운영팀용 정확히 3줄 쉬운 요약** ② **개발자용 재현 스텝·추정 원인(가능성·근거)** ③ **P0/P1/P2 권장 대응(대상: 개발/CS/기획·모니터링)** ④ 타임라인 하이라이트
    - 모델이 없는 `eventId`를 지어내면 세션에 존재하는 이벤트만 남기도록 **grounding** 후처리
    - 키 미설정·429·타임아웃·JSON/스키마 불일치(예: 요약이 2줄) 시 **결정론적 폴백 진단**으로 자동 전환(+사유 문구 표시)
-7. **고밀도 DevTools 스타일 리플레이 UI**
+8. **고밀도 DevTools 스타일 리플레이 UI**
    - 타임라인 스크러버(재생/일시정지·1x/2x/4x·처음으로·이전/다음 장애 마커·Space/←/→ 단축키)
    - 당시 화면 상태 프리뷰(브라우저 크롬 + 필드 하이라이트 + 토스트/배너) · 상태 Diff(이전→이후) · 이벤트 타임라인(선택 시 요청/응답 본문·스택·스냅샷 상세) · 네트워크 워터폴(상태별 색·플레이헤드)
    - 겹치는 마커는 레인으로 내려 클릭 가능, 실시간으로 연동
-8. **리포트 내보내기**: 진단 리포트 Markdown / JSON, 세션 JSON(다시 업로드해 열 수 있음)
+9. **리포트 내보내기**: 진단 리포트 Markdown / JSON, 세션 JSON(다시 업로드해 열 수 있음)
 
 ---
 
@@ -91,14 +181,14 @@
 
 ---
 
-## 빠른 시작
+## 💻 로컬 실행 & 테스트
 
 ```bash
 npm install
 npm run dev        # http://127.0.0.1:5173 — 라이브러리 5종이 바로 열림
-npm test           # Vitest 72개 (SDK 마스킹·탐지 7규칙·폴백 진단·Gemini 핸들러·로그 임포트·화면 흐름)
-npm run typecheck  # tsc --noEmit
-npm run build      # tsc --noEmit && vite build → dist/
+npm run typecheck  # tsc --noEmit (앱·functions·SDK 패키지)
+npm test           # Vitest 80개 (SDK 마스킹·리코더·내보내기·탐지 7규칙·폴백 진단·Gemini 핸들러·로그 임포트·화면 흐름)
+npm run build      # typecheck → SDK 패키지 빌드(dist) → vite build(app dist/)
 ```
 
 요구 사항: Node 20.19+ / 22.12+ (개발·검증은 Node 22.14, jsdom `^29.1.1` 고정)
@@ -127,68 +217,134 @@ pip install playwright && playwright install chromium
 python3 scripts/verify_playwright.py    # BASE 환경변수로 주소 변경 가능
 ```
 
-36개 체크: 라이브러리 → 세션 열기·마커 점프 → 라이브 샌드박스 3종(자동 재현 → 녹화 → 리플레이 → 규칙 엔진 마커) → 리포트 다운로드 → 외부 로그 업로드 → 모바일 레이아웃 → **콘솔 에러 0건 · pageerror 0건**을 확인하고 `docs/screenshots/`를 다시 촬영합니다.
+**43개 체크**: 라이브러리 → 헤더 `SDK 연동` 모달(열림·3줄 코드·원클릭 복사·닫기) → 세션 열기·마커 점프 → 라이브 샌드박스 3종(자동 재현 → 녹화 → 리플레이 → 규칙 엔진 마커) → 리포트·세션 다운로드 → 외부 로그 업로드 → SDK 모달 업로드 버튼으로 파일 선택 → 모바일 레이아웃 → **콘솔 에러 0건 · pageerror 0건**을 확인하고 `docs/screenshots/`를 다시 촬영합니다.
 
 ---
 
-## 무료 배포 — Cloudflare Pages
+## 🚀 Self-hosting
+
+세션을 저장하는 서버 DB가 없어 어디에나 가볍게 올릴 수 있습니다. `GEMINI_API_KEY`는 선택이며, 없어도 규칙 엔진 기반 폴백 진단으로 전체 기능이 동작합니다.
+
+### 1) Cloudflare Pages (무료)
 
 1. 이 저장소를 GitHub에 푸시한 뒤 Cloudflare Pages에서 연결 (Framework preset: `None`, Build command: `npm run build`, Build output directory: `dist`)
 2. 환경변수 `NODE_VERSION=22` 추가. Pages가 `functions/` 폴더를 자동 인식해 `/api/diagnose`(POST) · `/api/status`(GET)를 Pages Functions로 배포
 3. (선택) Settings → Environment variables 에 `GEMINI_API_KEY`를 Secret으로 등록 — 없어도 결정론적 폴백으로 전체 기능 동작
 
-`vite preview`도 같은 미들웨어를 재사용하도록 `vite.config.ts`에 연결되어 있어 로컬에서 빌드 산출물과 `/api/*`를 함께 확인할 수 있습니다.
+### 2) Docker
+
+```bash
+docker build -t replaylens .
+docker run --rm -p 4173:4173 -e GEMINI_API_KEY=발급받은_키 replaylens
+# → http://localhost:4173 (키를 생략하면 결정론적 폴백 진단 모드)
+```
+
+`Dockerfile`은 `npm run build` 산출물(`dist/`)과 `/api/*` 미들웨어(`vite preview`)를 Node 22 컨테이너에서 `0.0.0.0:4173`으로 서빙합니다.
+
+### 3) Node / Vite preview (직접 호스팅)
+
+```bash
+npm ci
+npm run build
+GEMINI_API_KEY=발급받은_키 npm run preview -- --host 0.0.0.0 --port 4173
+```
+
+- `vite preview`는 `vite.config.ts`의 미들웨어로 Cloudflare Pages Functions(`functions/api/*`)와 같은 핸들러를 재사용하므로, 빌드 산출물과 `/api/diagnose`·`/api/status`를 한 프로세스에서 확인할 수 있습니다.
+- 정적 호스팅(예: GitHub Pages)에는 `dist/`만 올릴 수 있지만, 이 경우 `/api/diagnose`가 없어 브라우저 내 결정론적 폴백 진단만 동작합니다(타임라인·규칙 엔진·리포트 내보내기는 정상).
+- 리버스 프록시 뒤에 둔다면 업로드 본문 제한 2MB(`src/server/diagnose-handler.ts` / `vite.config.ts`의 `MAX_BODY_BYTES`)를 함께 맞춰 주세요.
 
 ---
 
-## 다른 앱에 리코더 SDK 붙이기
+## 🧩 탐지 규칙 커스터마이징
+
+탐지 규칙은 `src/lib/detector.ts`의 순수 함수 `detectFindings(session)`에 모여 있습니다. 클라이언트 타임라인 마커와 서버 진단 프롬프트가 **같은 함수**를 사용하므로 한 곳만 고치면 됩니다.
+
+### 임계값 조정
+
+`src/lib/detector.ts` 상단 상수만 바꾸면 세션 예시·라이브 샌드박스에도 즉시 반영됩니다.
+
+| 상수 | 기본값 | 의미 |
+| --- | --- | --- |
+| `DELAY_THRESHOLD_MS` | `2000` | 응답 지연으로 표시할 최소 소요시간 (4초↑ 또는 status 0은 critical) |
+| `DUPLICATE_WINDOW_MS` | `1500` | 쓰기 요청(POST/PUT/PATCH/DELETE) 중복 판정 간격 |
+| `DUPLICATE_GET_WINDOW_MS` | `800` | GET 요청 중복 판정 간격 (폴링 오탐 방지용으로 더 짧음) |
+| `STATE_MISMATCH_PERSIST_MS` | `2500` | 서버 완료 후 화면 미반영을 상태 불일치로 볼 최소 지속 시간 |
+
+### 새 규칙 추가하기 — 예: `rate_limited` (429)
+
+1. **`src/lib/types.ts`** — `findingRuleSchema` enum에 `'rate_limited'` 추가
+2. **`src/lib/format.ts`** — `RULE_LABELS`, `RULE_COLORS`에 라벨·색 추가 (`src/components/LibraryView.tsx`의 `RULE_SHORT`도 함께)
+3. **`src/lib/detector.ts`** — `detectFindings(session)` 안에서 `findings.push(...)`:
 
 ```ts
-import { createRecorder } from './src/sdk/recorder';
-
-const recorder = createRecorder({ appName: '고향사랑e음', title: '기부 결제 세션' });
-recorder.start();
-
-// 화면 상태가 바뀔 때마다 스냅샷을 넘기면 Diff를 계산해 기록한다
-recorder.captureState({
-  screen: '납부 결과 확인',
-  path: '/donate/complete',
-  fields: { '주문번호': 'DN-20261218-7781', '진행 상태': '완료 확인 중...' },
-  flags: ['toast: 인증이 만료되었습니다'],
-});
-
-// 장애가 재현되면
-const session = recorder.stop();   // fetch·XHR·console·리스너 원상 복구 + Session 반환
-await fetch('/api/diagnose', { method: 'POST', body: JSON.stringify({ session }) });
+for (const net of networks) {
+  if (net.status !== 429) continue;
+  const path = pathnameOf(net.url);
+  const message = responseMessage(net.responseBody);
+  findings.push({
+    rule: 'rate_limited',
+    severity: 'warning',
+    eventId: net.id,        // 타임라인 마커가 붙을 이벤트 (세션에 실재하는 ID)
+    t: net.t,
+    title: `요청 제한 (429) — ${net.method} ${path}`,
+    summary: `${net.method} ${path} 요청이 429로 제한됐습니다.${message ? ` 서버 메시지: "${message}"` : ''} 연속 재시도가 있었다면 백오프가 필요합니다.`,
+    evidence: [networkLine(net), ...(net.responseBody ? [`응답: ${bodySnippet(net.responseBody)}`] : [])],
+    relatedEventIds: [net.id],
+  });
+}
 ```
+
+4. **테스트** — `src/lib/__tests__/detector.test.ts`에 트리거·경계값·심각도 테스트 추가
+5. **확인** — `npm run typecheck && npm test && npm run build`
+
+폴백 진단(`src/lib/fallback-diagnosis.ts`)은 `findings`만 있으면 동작하므로 별도 등록이 필요 없고, Gemini 프롬프트에도 `findings`가 그대로 전달됩니다. 특별한 원인 설명이 필요하면 `fallback-diagnosis.ts`에 문구를 추가하세요. 더 자세한 절차와 PR 체크리스트는 [CONTRIBUTING.md](CONTRIBUTING.md)에 있습니다.
 
 ---
 
-## 디렉터리 구조
+## 📁 디렉터리 구조
 
 ```
-functions/api/            Cloudflare Pages Functions (/api/diagnose, /api/status)
-public/samples/           외부 로그 예시 JSON
+packages/replay-lens-sdk/     독립 SDK 패키지 (Zero-dependency 순수 TypeScript)
+  src/
+    index.ts                  공개 API 엔트리 (createSessionRecorder, maskSensitiveValue, exportSessionJson …)
+    recorder.ts               브라우저 리코더 SDK (fetch/XHR/console/click/input/route/error/state)
+    masking.ts                민감 키·입력·쿼리스트링·본문 마스킹
+    state-diff.ts             화면 스냅샷 Diff
+    session-export.ts         exportSessionJson / downloadSessionJson / buildSessionExport
+    types.ts                  외부 의존성 없는 공용 타입
+  tests/                      SDK 단위 테스트 (마스킹·리코더·내보내기·공개 API)
+  README.md                   SDK 사용법
+functions/api/                Cloudflare Pages Functions (/api/diagnose, /api/status)
+public/samples/               외부 로그 예시 JSON
 scripts/verify_playwright.py  E2E 검증 + 스크린샷 촬영
 src/
-  sdk/
-    recorder.ts           브라우저 리코더 SDK (fetch/XHR/console/click/input/route/state)
-    masking.ts            민감 키·입력·쿼리스트링·본문 마스킹
   lib/
-    types.ts              Zod 스키마 단일 소스 (Session/Event/Finding/Diagnosis)
-    detector.ts           결정론적 패턴 탐지기 7규칙
-    fallback-diagnosis.ts 키 없이도 동작하는 결정론적 진단 조합기
-    diagnosis-format.ts   Markdown/JSON 리포트 빌더
-    log-import.ts         세션 JSON·일반 로그 배열 임포트
-    diagnose-client.ts    /api/diagnose 호출 + 브라우저 폴백
+    types.ts                  Zod 스키마 단일 소스 (SDK 타입과 컴파일 타임 일치 검사)
+    detector.ts               결정론적 패턴 탐지기 7규칙 (커스터마이징 지점)
+    fallback-diagnosis.ts     키 없이도 동작하는 결정론적 진단 조합기
+    diagnosis-format.ts       Markdown/JSON 리포트 빌더
+    log-import.ts             세션 JSON·일반 로그 배열 임포트
+    diagnose-client.ts        /api/diagnose 호출 + 브라우저 폴백
+    sdk-snippet.ts            SDK 연동 모달·문서 공용 3줄 코드 스니펫
     state-diff.ts · format.ts · download.ts
   server/
-    diagnose-handler.ts   Gemini 구조화 출력 + Zod 검증 + grounding + 폴백 체인
-  data/sessions.ts        사전 녹화 세션 5종
-  sandbox/                라이브 샌드박스: 가상 네트워크(transport)·미니 앱 3종·자동 재현 스크립트
-  components/             헤더·라이브러리·리플레이(화면 프리뷰/Diff/스크러버/이벤트/워터폴/진단)·샌드박스
-  state/use-replay-clock.ts  rAF 기반 리플레이 시계(배속·시크)
-docs/ARCHITECTURE.md      설계 의도·데이터 모델·탐지 휴리스틱·트레이드오프
+    diagnose-handler.ts       Gemini 구조화 출력 + Zod 검증 + grounding + 폴백 체인
+  data/sessions.ts            사전 녹화 세션 5종
+  sandbox/                    라이브 샌드박스: 가상 네트워크(transport)·미니 앱 3종·자동 재현 스크립트
+  components/                 헤더·SDK 연동 모달·라이브러리·리플레이(화면 프리뷰/Diff/스크러버/이벤트/워터폴/진단)·샌드박스
+  state/use-replay-clock.ts   rAF 기반 리플레이 시계(배속·시크)
+docs/ARCHITECTURE.md          설계 의도·데이터 모델·탐지 휴리스틱·트레이드오프
+docs/ci-workflow.example.yml  GitHub Actions CI 예시 (저장소 권한상 .github/workflows 에는 미배치)
+Dockerfile · .dockerignore    Self-host 컨테이너 이미지
+LICENSE                       MIT License
+CONTRIBUTING.md               로컬 실행·테스트·탐지 규칙 추가·PR 체크리스트
 ```
 
 설계 의도와 트레이드오프는 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)에 정리했습니다.
+
+---
+
+## 🤝 Contributing & License
+
+- 기여 방법·새 탐지 규칙 추가·PR 체크리스트: [CONTRIBUTING.md](CONTRIBUTING.md)
+- 이 프로젝트는 [MIT License](LICENSE)로 배포됩니다 — Copyright (c) 2026 Yunwoo Yu (Ycow)

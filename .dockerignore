@@ -1,0 +1,11 @@
+node_modules
+dist
+packages/*/dist
+.git
+.vite
+.wrangler
+coverage
+*.log
+.env
+.env.*
+!.env.example
