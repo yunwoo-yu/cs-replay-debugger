@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
@@ -108,5 +108,68 @@ describe('ReplayLens App', () => {
     expect(markers.length).toBeGreaterThanOrEqual(4);
     await user.click(markers[0] as HTMLElement);
     expect(screen.getByTestId('scrubber-time').textContent).not.toContain('0:00.0');
+  });
+
+  it('진단 패널의 패치·테스트·이슈/CS 탭에서 복사와 GitHub Issue 새 창 링크를 동작시킨다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: `세션 열기: ${prerecordedSessions[0]?.title}` }));
+
+    await screen.findByTestId('diagnosis-headline', {}, { timeout: 4000 });
+    expect(screen.getByTestId('diagnosis-tabs')).toBeInTheDocument();
+    expect(screen.getByTestId('tab-summary')).toHaveAttribute('aria-selected', 'true');
+
+    // 패치·테스트 탭: Diff·회귀 테스트·원클릭 복사
+    await user.click(screen.getByTestId('tab-patch'));
+    expect(screen.getByTestId('tab-patch')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('fix-patch-file')).toHaveTextContent('src/sandbox/SandboxRuntime.tsx');
+    expect(screen.getByTestId('fix-patch-code').textContent).toContain('+export async function confirmDonationAfterReturn(');
+    expect(screen.getByTestId('regression-test-code').textContent).toContain("describe('고향사랑기부 외부 결제 복귀 회귀 테스트'");
+    expect(screen.queryByTestId('diagnosis-headline')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('copy-fix-patch'));
+    await waitFor(() => expect(screen.getByTestId('copy-fix-patch')).toHaveTextContent('복사됨'));
+    await expect(navigator.clipboard.readText()).resolves.toContain('--- a/src/sandbox/SandboxRuntime.tsx');
+
+    await user.click(screen.getByTestId('copy-fix-after'));
+    await waitFor(() => expect(screen.getByTestId('copy-fix-after')).toHaveTextContent('복사됨'));
+    await expect(navigator.clipboard.readText()).resolves.toContain('export async function confirmDonationAfterReturn(');
+
+    await user.click(screen.getByTestId('copy-regression-test'));
+    await waitFor(() => expect(screen.getByTestId('copy-regression-test')).toHaveTextContent('복사됨'));
+    await expect(navigator.clipboard.readText()).resolves.toContain("from 'vitest'");
+
+    // 이슈·CS 회신 탭: 초안 복사, 저장소 URL 입력 → GitHub Issue 링크 갱신
+    await user.click(screen.getByTestId('tab-issue'));
+    const titleInput = screen.getByTestId('issue-title-input') as HTMLInputElement;
+    expect(titleInput.value).toContain('[결제·납부]');
+    const issueLink = screen.getByTestId('open-github-issue');
+    expect(issueLink).toHaveAttribute('target', '_blank');
+    expect(issueLink.getAttribute('href')).toContain('https://github.com/yunwoo-yu/cs-replay-debugger/issues/new?');
+
+    const repoInput = screen.getByTestId('issue-repo-input');
+    await user.clear(repoInput);
+    await user.type(repoInput, 'https://github.com/acme/web-app');
+    expect(screen.getByTestId('open-github-issue').getAttribute('href')).toContain('https://github.com/acme/web-app/issues/new?');
+
+    await user.clear(titleInput);
+    await user.type(titleInput, '직접 수정한 이슈 제목');
+    expect(screen.getByTestId('open-github-issue').getAttribute('href')).toContain(`title=${encodeURIComponent('직접 수정한 이슈 제목')}`);
+
+    await user.click(screen.getByTestId('copy-issue-draft'));
+    await waitFor(() => expect(screen.getByTestId('copy-issue-draft')).toHaveTextContent('복사됨'));
+    const issueClipboard = await navigator.clipboard.readText();
+    expect(issueClipboard).toContain('직접 수정한 이슈 제목');
+    expect(issueClipboard).toContain('## 요약');
+
+    await user.click(screen.getByTestId('copy-cs-reply'));
+    await waitFor(() => expect(screen.getByTestId('copy-cs-reply')).toHaveTextContent('복사됨'));
+    const csClipboard = await navigator.clipboard.readText();
+    expect(csClipboard).toContain('안녕하세요, 고객님.');
+    expect(screen.getByTestId('cs-reply-subject').textContent).toContain('고향사랑e음');
+
+    // 요약 탭으로 돌아오면 헤드라인이 다시 보인다
+    await user.click(screen.getByTestId('tab-summary'));
+    expect(screen.getByTestId('diagnosis-headline').textContent).toContain('만료');
   });
 });

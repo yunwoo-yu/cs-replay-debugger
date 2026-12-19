@@ -8,10 +8,14 @@ import {
   pickPrimaryFinding,
 } from '../fallback-diagnosis.ts';
 import {
+  DEFAULT_GITHUB_REPO_URL,
   buildCsSummaryText,
   buildDiagnosisExport,
+  buildGitHubIssueUrl,
+  buildIssueDraftText,
   buildMarkdownReport,
   buildSessionExport,
+  parseGitHubRepo,
   sourceLabel,
 } from '../diagnosis-format.ts';
 import { diagnosisCoreSchema, diagnosisExportSchema } from '../types.ts';
@@ -167,6 +171,13 @@ describe('리포트 내보내기', () => {
       '## 개발자용 분석',
       '### 재현 스텝',
       '### 추정 원인',
+      '## 수정 패치 제안',
+      '### Unified Diff',
+      '### Before',
+      '### After',
+      '## 회귀 테스트 초안',
+      '## GitHub Issue 초안',
+      '## CS 고객 안내 문안',
       '## 권장 대응 액션',
       '## 규칙 엔진 탐지 신호',
       '## 타임라인 하이라이트',
@@ -177,6 +188,53 @@ describe('리포트 내보내기', () => {
     expect(markdown).toContain('결정론적 폴백 (규칙 엔진)');
     expect(markdown).toContain('| P0 |');
     expect(markdown).toContain('401');
+    // 실무 산출물이 Markdown 에 함께 내보내진다
+    expect(markdown).toContain(diagnosis.fixPatch.title);
+    expect(markdown).toContain(diagnosis.fixPatch.filePath);
+    expect(markdown).toContain('--- a/src/sandbox/SandboxRuntime.tsx');
+    expect(markdown).toContain('confirmDonationAfterReturn');
+    expect(markdown).toContain(diagnosis.regressionTest.title);
+    expect(markdown).toContain('describe(');
+    expect(markdown).toContain(diagnosis.issueDraft.title);
+    expect(markdown).toContain('## 요약');
+    expect(markdown).toContain(diagnosis.csReply.subject);
+    expect(markdown).toContain('안녕하세요, 고객님.');
+  });
+
+  it('JSON 내보내기에 수정 패치·테스트·이슈·CS 산출물이 포함된다', () => {
+    const exported = buildDiagnosisExport(donation, findings, diagnosis, meta);
+    expect(exported.diagnosis.fixPatch.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
+    expect(exported.diagnosis.fixPatch.diff).toContain('@@');
+    expect(exported.diagnosis.regressionTest.code).toContain('expect(');
+    expect(exported.diagnosis.issueDraft.body).toContain('## 요약');
+    expect(exported.diagnosis.csReply.body).toContain('고객님');
+    expect(JSON.parse(JSON.stringify(exported)).diagnosis.fixPatch.title).toBe(diagnosis.fixPatch.title);
+  });
+
+  it('GitHub Issue URL 생성·저장소 입력 해석', () => {
+    expect(parseGitHubRepo('https://github.com/acme/web-app')).toEqual({ owner: 'acme', repo: 'web-app' });
+    expect(parseGitHubRepo('github.com/acme/web-app/')).toEqual({ owner: 'acme', repo: 'web-app' });
+    expect(parseGitHubRepo('acme/web-app.git')).toEqual({ owner: 'acme', repo: 'web-app' });
+    expect(parseGitHubRepo('https://gitlab.com/acme/web-app')).toBeNull();
+    expect(parseGitHubRepo('not-a-repo')).toBeNull();
+    expect(parseGitHubRepo('')).toBeNull();
+
+    const url = buildGitHubIssueUrl('https://github.com/acme/web-app', diagnosis.issueDraft);
+    expect(url).not.toBeNull();
+    expect(url).toContain('https://github.com/acme/web-app/issues/new?');
+    expect(url).not.toContain('+');
+    const params = new URLSearchParams((url ?? '').split('?')[1]);
+    expect(params.get('title')).toBe(diagnosis.issueDraft.title);
+    expect(params.get('body')).toBe(diagnosis.issueDraft.body);
+    expect(params.get('labels')).toBe('bug,payment,auth');
+
+    const edited = buildGitHubIssueUrl('https://github.com/acme/web-app', { ...diagnosis.issueDraft, title: '수정한 제목', body: '수정한 본문' });
+    const editedParams = new URLSearchParams((edited ?? '').split('?')[1]);
+    expect(editedParams.get('title')).toBe('수정한 제목');
+    expect(editedParams.get('body')).toBe('수정한 본문');
+    expect(buildGitHubIssueUrl('invalid', diagnosis.issueDraft)).toBeNull();
+    expect(buildGitHubIssueUrl(DEFAULT_GITHUB_REPO_URL, diagnosis.issueDraft)).toContain('https://github.com/yunwoo-yu/cs-replay-debugger/issues/new?');
+    expect(buildIssueDraftText({ title: 'T', body: 'B' })).toBe('T\n\nB');
   });
 
   it('CS 3줄 요약 텍스트와 JSON 내보내기가 스키마를 통과한다', () => {

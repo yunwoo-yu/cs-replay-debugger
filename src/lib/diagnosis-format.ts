@@ -5,10 +5,14 @@ import type {
   DiagnosisExport,
   DiagnosisSource,
   Finding,
+  IssueDraft,
   Session,
 } from './types.ts';
 
 export { buildSessionExport };
+
+/** GitHub Issue 새 창으로 열기 입력값의 기본 저장소 (다른 저장소 URL 로 바꿀 수 있음) */
+export const DEFAULT_GITHUB_REPO_URL = 'https://github.com/yunwoo-yu/cs-replay-debugger';
 
 export interface ReportMeta {
   generatedAt: string;
@@ -24,6 +28,54 @@ export function sourceLabel(source: DiagnosisSource, model: string | null): stri
 
 export function buildCsSummaryText(diagnosis: DiagnosisCore): string {
   return diagnosis.csSummary.map((line, index) => `${index + 1}. ${line}`).join('\n');
+}
+
+/** 이슈 초안 복사용 텍스트 (제목 + 본문) */
+export function buildIssueDraftText(draft: Pick<IssueDraft, 'title' | 'body'>): string {
+  return `${draft.title}\n\n${draft.body}`;
+}
+
+/**
+ * GitHub 저장소 입력을 owner/repo 로 해석한다.
+ * - https://github.com/owner/repo, github.com/owner/repo, owner/repo 모두 허용
+ * - 다른 호스트 URL 이거나 형식이 맞지 않으면 null
+ */
+export function parseGitHubRepo(repoInput: string): { owner: string; repo: string } | null {
+  const trimmed = repoInput.trim();
+  if (trimmed === '') return null;
+  let path = trimmed;
+  const urlMatch = /^(?:https?:\/\/)?(?:www\.)?github\.com\/(.+)$/i.exec(trimmed);
+  if (urlMatch) {
+    path = urlMatch[1] ?? '';
+  } else if (/^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed)) {
+    return null;
+  }
+  path = path.replace(/[?#].*$/, '').replace(/\/+$/, '').replace(/\.git$/i, '');
+  const parts = path.split('/').filter((part) => part.length > 0);
+  if (parts.length < 2) return null;
+  const owner = parts[0] as string;
+  const repo = parts[1] as string;
+  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) return null;
+  return { owner, repo };
+}
+
+/** GitHub Issue 새 창으로 열기 URL (title·body·labels 쿼리를 URL 인코딩해 만든다) */
+export function buildGitHubIssueUrl(repoInput: string, draft: Pick<IssueDraft, 'title' | 'body' | 'labels'>): string | null {
+  const parsed = parseGitHubRepo(repoInput);
+  if (!parsed) return null;
+  const params = new URLSearchParams();
+  params.set('title', draft.title);
+  params.set('body', draft.body);
+  if (draft.labels.length > 0) params.set('labels', draft.labels.join(','));
+  return `https://github.com/${parsed.owner}/${parsed.repo}/issues/new?${params.toString().replace(/\+/g, '%20')}`;
+}
+
+/** 본문에 코드 펜스가 있어도 깨지지 않도록 더 긴 백틱 펜스로 감싼다 */
+function fenceBlock(text: string, language: string): string {
+  const runs = text.match(/`+/g) ?? [];
+  const longest = runs.reduce((max, run) => Math.max(max, run.length), 2);
+  const fence = '`'.repeat(longest + 1);
+  return `${fence}${language}\n${text}\n${fence}`;
 }
 
 export function buildDiagnosisExport(
@@ -120,6 +172,56 @@ export function buildMarkdownReport(
     lines.push(`- **${cause.title}** (가능성: ${likelihood})`);
     lines.push(`  - 근거: ${cause.evidence}`);
   }
+  lines.push('');
+
+  lines.push('## 수정 패치 제안');
+  lines.push('');
+  lines.push(`**${diagnosis.fixPatch.title}** — \`${diagnosis.fixPatch.filePath}\``);
+  lines.push('');
+  lines.push(`- 수정 이유: ${diagnosis.fixPatch.reason}`);
+  if (diagnosis.fixPatch.relatedEventIds.length > 0) {
+    lines.push(`- 관련 이벤트: ${diagnosis.fixPatch.relatedEventIds.map((id) => `\`${id}\``).join(', ')}`);
+  }
+  lines.push('');
+  lines.push('### Unified Diff');
+  lines.push('');
+  lines.push('```diff');
+  lines.push(diagnosis.fixPatch.diff);
+  lines.push('```');
+  lines.push('');
+  lines.push('### Before');
+  lines.push('');
+  lines.push(fenceBlock(diagnosis.fixPatch.before, 'ts'));
+  lines.push('');
+  lines.push('### After');
+  lines.push('');
+  lines.push(fenceBlock(diagnosis.fixPatch.after, 'ts'));
+  lines.push('');
+
+  lines.push('## 회귀 테스트 초안');
+  lines.push('');
+  lines.push(`**${diagnosis.regressionTest.title}** — \`${diagnosis.regressionTest.filePath}\` (${diagnosis.regressionTest.framework})`);
+  lines.push('');
+  if (diagnosis.regressionTest.summary) {
+    lines.push(diagnosis.regressionTest.summary);
+    lines.push('');
+  }
+  lines.push(fenceBlock(diagnosis.regressionTest.code, 'ts'));
+  lines.push('');
+
+  lines.push('## GitHub Issue 초안');
+  lines.push('');
+  lines.push(`- 제목: ${diagnosis.issueDraft.title}`);
+  if (diagnosis.issueDraft.labels.length > 0) lines.push(`- 라벨: ${diagnosis.issueDraft.labels.join(', ')}`);
+  lines.push('');
+  lines.push(fenceBlock(diagnosis.issueDraft.body, 'markdown'));
+  lines.push('');
+
+  lines.push('## CS 고객 안내 문안');
+  lines.push('');
+  lines.push(`- 제목: ${diagnosis.csReply.subject}`);
+  lines.push('');
+  lines.push(fenceBlock(diagnosis.csReply.body, 'text'));
   lines.push('');
 
   lines.push('## 권장 대응 액션');
