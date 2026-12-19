@@ -40,6 +40,29 @@ describe('시나리오 플레이북 — 실제 코드 컨텍스트', () => {
     expect(detectScenarioKey(liveCart)).toBe('cart-inventory');
   });
 
+  it('M-7: 일반 텍스트(장바구니·Checkout 등)만으로는 샌드박스 시나리오를 판별하지 않고 외부 세션은 generic 으로 둔다', () => {
+    const external: Session = {
+      ...checkout,
+      id: 'external-shop',
+      appName: '우리동네 장바구니',
+      title: 'Checkout Payment Gateway 결제 문의',
+      scenario: '장바구니에서 결제했는데 완료가 안 떠요. 구독 갱신 OAuth 멀티탭',
+      tags: ['imported'],
+      env: { url: 'https://shop.example.com/', source: 'imported' },
+      events: checkout.events.map((event) =>
+        event.type === 'network' ? { ...event, url: `/api${new URL(event.url).pathname}` } : event,
+      ),
+    };
+    expect(detectScenarioKey(external)).toBe('generic');
+    expect(resolveCodeContext(external)).toEqual([]);
+
+    // 명시 태그(sandbox:...)만으로는 판별한다
+    const tagged: Session = { ...external, env: { url: 'https://shop.example.com/' }, tags: ['live-recording', 'sandbox:checkout-payment'] };
+    expect(detectScenarioKey(tagged)).toBe('checkout-payment');
+    const taggedShort: Session = { ...external, env: { url: 'https://shop.example.com/' }, tags: ['sandbox:cart'] };
+    expect(detectScenarioKey(taggedShort)).toBe('cart-inventory');
+  });
+
   it('외부 로그 임포트(상대 경로 URL·앱 이름 없음)는 generic 으로 두어 엉뚱한 코드 컨텍스트를 붙이지 않는다', () => {
     const imported: Session = {
       ...checkout,

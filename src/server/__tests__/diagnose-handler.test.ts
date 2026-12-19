@@ -2,8 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   DEFAULT_GEMINI_MODEL,
   GEMINI_RESPONSE_SCHEMA,
+  MAX_DIAGNOSE_FINDINGS,
+  MAX_OUTPUT_TOKENS,
+  MAX_PROMPT_CHARS,
   buildDiagnosisUserPrompt,
   buildGeminiRequestBody,
+  extractGeminiFinishReason,
   extractGeminiText,
   getDiagnoseStatus,
   handleDiagnose,
@@ -424,5 +428,159 @@ describe('진단 클라이언트 (브라우저)', () => {
     const fallback2 = await requestDiagnosis(checkout, html);
     expect(fallback2.source).toBe('fallback');
     expect(fallback2.localFallbackReason).toBe('api_unreachable');
+  });
+});
+
+function bigSession(): Session {
+  const events: Session['events'] = [];
+  for (let index = 0; index < 2000; index += 1) {
+    events.push({
+      id: `ev-${String(index + 1).padStart(4, '0')}`,
+      t: index * 10,
+      type: 'network',
+      method: 'POST',
+      url: `https://api.test/orders/${index}`,
+      status: index % 3 === 0 ? 500 : 200,
+      durationMs: 1500,
+      requestBody: '{"amount":1000,"password":"[REDACTED]"}',
+      responseBody: index % 3 === 0 ? '{"error":"BOOM"}' : `{"status":"PAID","note":"${'x'.repeat(300)}"}`,
+      error: null,
+      transport: 'fetch',
+    });
+  }
+  return {
+    ...checkout,
+    id: 'big-session',
+    title: 'big',
+    initialState: {
+      screen: 'big',
+      path: '/',
+      fields: { huge: 'h'.repeat(50_000), '진행 상태': '완료 확인 중...' },
+      flags: Array.from({ length: 200 }, (_, i) => `flag-${i}-${'f'.repeat(50)}`),
+    },
+    events,
+  };
+}
+
+describe('M-9 AI 진단 안정화 — 프롬프트 예산·출력 토큰·finishReason·HTTP 오류 구분', () => {
+  it('큰 세션에서도 프롬프트가 문자 상한 안에 있고 findings 상위 N건·fields/flags 절단을 적용한다', () => {
+    const session = bigSession();
+    const findings = detectFindings(session);
+    expect(findings.length).toBeGreaterThan(MAX_DIAGNOSE_FINDINGS);
+    const prompt = buildDiagnosisUserPrompt(session, findings);
+    expect(prompt.length).toBeLessThanOrEqual(MAX_PROMPT_CHARS);
+    expect(prompt).toContain(`상위 ${MAX_DIAGNOSE_FINDINGS}건만 표시`);
+    expect(prompt).toContain('프롬프트 예산');
+    expect(prompt).toContain('최근 160개만 표시');
+    // 거대 필드·flags 는 잘렸다
+    expect(prompt).not.toContain('h'.repeat(2000));
+    expect(prompt).not.toContain('f'.repeat(200));
+    // 요청 본문도 2MB 를 훨씬 밑돈다
+    const body = JSON.stringify(buildGeminiRequestBody(session, findings));
+    expect(body.length).toBeLessThan(300_000);
+  });
+
+  it('generationConfig 에 maxOutputTokens 와 thinkingConfig 가 명시된다', () => {
+    const body = buildGeminiRequestBody(checkout, detectFindings(checkout));
+    expect(body.generationConfig.maxOutputTokens).toBe(MAX_OUTPUT_TOKENS);
+    expect(body.generationConfig.maxOutputTokens).toBeGreaterThanOrEqual(4096);
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+  });
+
+  it('finishReason MAX_TOKENS 로 응답이 잘리면 스키마 불일치가 아니라 별도 사유(gemini_max_tokens)로 안내한다', async () => {
+    const truncated = {
+      candidates: [{ content: { parts: [{ text: '{"headline":"잘린 응답' }] }, finishReason: 'MAX_TOKENS' }],
+    };
+    expect(extractGeminiFinishReason(truncated)).toBe('MAX_TOKENS');
+    const fetchImpl = (async () =>
+      new Response(JSON.stringify(truncated), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const result = await handleDiagnose({ session: checkout }, { apiKey: 'k', fetchImpl });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.source).toBe('fallback');
+    expect(result.fallbackReason).toBe('gemini_max_tokens');
+    expect(result.warning).toContain('MAX_TOKENS');
+
+    const emptyMax = { candidates: [{ content: { parts: [] }, finishReason: 'MAX_TOKENS' }] };
+    const fetchEmpty = (async () =>
+      new Response(JSON.stringify(emptyMax), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    const result2 = await handleDiagnose({ session: checkout }, { apiKey: 'k', fetchImpl: fetchEmpty });
+    expect(result2.ok && result2.fallbackReason).toBe('gemini_max_tokens');
+  });
+
+  it('HTTP 400/413/429 오류를 구분해 안내하고 400 을 무조건 API 키 오류로 말하지 않는다', async () => {
+    const makeErr = (status: number, body?: unknown) =>
+      (async () =>
+        new Response(body === undefined ? '' : JSON.stringify(body), {
+          status,
+          headers: { 'content-type': 'application/json' },
+        })) as unknown as typeof fetch;
+
+    const badKey = await handleDiagnose(
+      { session: checkout },
+      { apiKey: 'k', fetchImpl: makeErr(400, { error: { message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }) },
+    );
+    expect(badKey.ok && badKey.fallbackReason).toBe('gemini_http_400');
+    if (badKey.ok) {
+      expect(badKey.warning).toContain('400');
+      expect(badKey.warning).toContain('GEMINI_API_KEY');
+    }
+
+    const badRequest = await handleDiagnose(
+      { session: checkout },
+      { apiKey: 'k', fetchImpl: makeErr(400, { error: { message: 'Request contains an invalid argument.' } }) },
+    );
+    expect(badRequest.ok && badRequest.fallbackReason).toBe('gemini_http_400');
+    if (badRequest.ok) {
+      expect(badRequest.warning).toContain('400');
+      expect(badRequest.warning).not.toContain('GEMINI_API_KEY');
+      expect(badRequest.warning).toContain('invalid argument');
+    }
+
+    const tooLarge = await handleDiagnose(
+      { session: checkout },
+      { apiKey: 'k', fetchImpl: makeErr(413, { error: { message: 'Request payload size exceeds the limit.' } }) },
+    );
+    expect(tooLarge.ok && tooLarge.fallbackReason).toBe('gemini_http_413');
+    if (tooLarge.ok) {
+      expect(tooLarge.warning).toContain('413');
+      expect(tooLarge.warning).not.toContain('GEMINI_API_KEY');
+    }
+
+    const rateLimited = await handleDiagnose({ session: checkout }, { apiKey: 'k', fetchImpl: makeErr(429, { error: { message: 'Resource exhausted' } }) });
+    expect(rateLimited.ok && rateLimited.fallbackReason).toBe('gemini_http_429');
+    if (rateLimited.ok) expect(rateLimited.warning).toContain('429');
+  });
+});
+
+describe('M-10 진단 클라이언트 — 서버 오류 메시지 그대로 노출', () => {
+  it('서버가 ok:false + message(413/400)를 주면 서버 메시지를 유지해 안내하고 로컬 폴백을 생성한다', async () => {
+    const tooLarge = (async () =>
+      new Response(JSON.stringify({ ok: false, error: 'payload_too_large', message: '세션 데이터가 너무 큽니다(2MB 이하).' }), {
+        status: 413,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch;
+    const outcome = await requestDiagnosis(checkout, tooLarge);
+    expect(outcome.source).toBe('fallback');
+    expect(outcome.localFallbackReason).toBe('server_payload_too_large');
+    expect(outcome.warning).toContain('세션 데이터가 너무 큽니다(2MB 이하).');
+    expect(outcome.diagnosis).toEqual(buildFallbackDiagnosis(checkout, detectFindings(checkout)));
+
+    const invalid = (async () =>
+      new Response(JSON.stringify({ ok: false, error: 'invalid_request', message: '세션 데이터가 올바르지 않습니다.' }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      })) as unknown as typeof fetch;
+    const outcome2 = await requestDiagnosis(checkout, invalid);
+    expect(outcome2.localFallbackReason).toBe('server_invalid_request');
+    expect(outcome2.warning).toContain('세션 데이터가 올바르지 않습니다.');
+  });
+
+  it('JSON 이 아닌 HTTP 오류 응답은 상태 코드를 알리며 로컬 폴백을 생성한다', async () => {
+    const html500 = (async () => new Response('<html>error</html>', { status: 500, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
+    const outcome = await requestDiagnosis(checkout, html500);
+    expect(outcome.source).toBe('fallback');
+    expect(outcome.localFallbackReason).toBe('api_http_500');
+    expect(outcome.warning).toContain('500');
   });
 });

@@ -236,13 +236,29 @@ const SCENARIO_HOSTS: Array<{ host: string; key: NamedScenarioKey }> = [
   { host: 'auth.example', key: 'oauth-callback' },
 ];
 
-const SCENARIO_TEXT_PATTERNS: Array<{ pattern: RegExp; key: NamedScenarioKey }> = [
-  { pattern: /Checkout Payment Gateway|checkout\.example|외부 PG 복귀/i, key: 'checkout-payment' },
-  { pattern: /멀티탭|Multi-Tab|admin\.console/i, key: 'multitab-admin' },
-  { pattern: /Cart & Inventory|cart\.example|장바구니/i, key: 'cart-inventory' },
-  { pattern: /Subscription Billing|구독 결제|구독 갱신|billing\.example/i, key: 'subscription-billing' },
-  { pattern: /OAuth|인증 콜백|Verification Callback|auth\.example/i, key: 'oauth-callback' },
-];
+/** 라이브 샌드박스 시나리오 id → 명시 태그(`sandbox:...`) 매핑 */
+export const SANDBOX_SCENARIO_KEYS: Record<string, NamedScenarioKey> = {
+  checkout: 'checkout-payment',
+  multitab: 'multitab-admin',
+  cart: 'cart-inventory',
+};
+
+/** 호스트·명시 태그 외에는 시나리오를 추정하지 않는다 (일반 텍스트로 샌드박스 코드 패치가 붙는 오분류 방지) */
+const SANDBOX_TAG_ALIASES: Record<string, NamedScenarioKey> = {
+  'sandbox:checkout-payment': 'checkout-payment',
+  'sandbox:multitab-admin': 'multitab-admin',
+  'sandbox:cart-inventory': 'cart-inventory',
+  'sandbox:subscription-billing': 'subscription-billing',
+  'sandbox:oauth-callback': 'oauth-callback',
+  'sandbox:checkout': 'checkout-payment',
+  'sandbox:multitab': 'multitab-admin',
+  'sandbox:cart': 'cart-inventory',
+};
+
+/** 샌드박스 세션에 붙이는 명시 태그 (예: sandbox:checkout-payment) */
+export function sandboxTagForScenarioKey(key: NamedScenarioKey): string {
+  return `sandbox:${key}`;
+}
 
 function hostOfUrl(rawUrl: string): string | null {
   try {
@@ -253,8 +269,8 @@ function hostOfUrl(rawUrl: string): string | null {
 }
 
 /**
- * 세션의 호스트·앱 이름 단서로 시나리오를 판별한다.
- * 외부 로그 임포트처럼 단서가 없으면 'generic' 으로 두고 규칙 기반 템플릿을 사용한다.
+ * 세션의 호스트 또는 명시 태그(`sandbox:...`)로만 시나리오를 판별한다.
+ * 외부 세션처럼 단서가 없으면 'generic' 으로 두고 규칙 기반 템플릿을 사용한다.
  */
 export function detectScenarioKey(session: Session): ScenarioKey {
   const hosts = new Set<string>();
@@ -271,9 +287,10 @@ export function detectScenarioKey(session: Session): ScenarioKey {
     if (hosts.has(candidate.host)) return candidate.key;
   }
 
-  const text = `${session.appName} ${session.title} ${session.scenario} ${session.tags.join(' ')}`;
-  for (const candidate of SCENARIO_TEXT_PATTERNS) {
-    if (candidate.pattern.test(text)) return candidate.key;
+  for (const tag of session.tags) {
+    const normalized = String(tag).trim().toLowerCase();
+    const key = SANDBOX_TAG_ALIASES[normalized];
+    if (key) return key;
   }
   return 'generic';
 }

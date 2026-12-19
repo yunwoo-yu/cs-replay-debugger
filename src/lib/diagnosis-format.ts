@@ -59,15 +59,81 @@ export function parseGitHubRepo(repoInput: string): { owner: string; repo: strin
   return { owner, repo };
 }
 
+/** 브라우저·GitHub 의 URL 길이 한도(통상 8KB 부근)를 넘지 않도록 하는 안전 상한 */
+export const GITHUB_ISSUE_URL_MAX_LENGTH = 6000;
+
+const TRUNCATED_BODY_NOTICE = '\n\n…(본문이 길어 링크에는 앞부분만 담겼습니다. 전체 내용은 이슈 초안을 복사해 GitHub에서 붙여넣어 주세요.)';
+
+export interface GitHubIssueUrlResult {
+  url: string | null;
+  /** 본문(또는 제목)이 URL 길이 한도에 맞춰 잘렸는지 */
+  truncated: boolean;
+}
+
+function encodeIssueUrl(owner: string, repo: string, title: string, body: string, labels: string[]): string {
+  const params = new URLSearchParams();
+  params.set('title', title);
+  params.set('body', body);
+  if (labels.length > 0) params.set('labels', labels.join(','));
+  return `https://github.com/${owner}/${repo}/issues/new?${params.toString().replace(/\+/g, '%20')}`;
+}
+
+/**
+ * GitHub Issue 새 창으로 열기 URL (title·body·labels 쿼리를 URL 인코딩해 만든다).
+ * URL 이 maxLength 를 넘으면 본문을 앞부분만 남기도록 안전하게 잘라(truncated:true) 돌려준다.
+ */
+export function buildGitHubIssueUrlDetailed(
+  repoInput: string,
+  draft: Pick<IssueDraft, 'title' | 'body' | 'labels'>,
+  maxLength: number = GITHUB_ISSUE_URL_MAX_LENGTH,
+): GitHubIssueUrlResult {
+  const parsed = parseGitHubRepo(repoInput);
+  if (!parsed) return { url: null, truncated: false };
+  const full = encodeIssueUrl(parsed.owner, parsed.repo, draft.title, draft.body, draft.labels);
+  if (full.length <= maxLength) return { url: full, truncated: false };
+
+  // 제목·라벨까지 합쳐도 한도를 넘으면 제목을 줄인다
+  let title = draft.title;
+  if (encodeIssueUrl(parsed.owner, parsed.repo, title, '', draft.labels).length > maxLength) {
+    let loTitle = 0;
+    let hiTitle = title.length;
+    let bestTitle = '';
+    while (loTitle <= hiTitle) {
+      const mid = Math.floor((loTitle + hiTitle) / 2);
+      const candidate = `${title.slice(0, mid)}…`;
+      if (encodeIssueUrl(parsed.owner, parsed.repo, candidate, '', draft.labels).length <= maxLength) {
+        bestTitle = candidate;
+        loTitle = mid + 1;
+      } else {
+        hiTitle = mid - 1;
+      }
+    }
+    title = bestTitle;
+  }
+
+  let lo = 0;
+  let hi = draft.body.length;
+  let bestUrl = encodeIssueUrl(parsed.owner, parsed.repo, title, '…(생략)', draft.labels);
+  if (bestUrl.length > maxLength) {
+    // 제목·라벨만으로도 한도를 넘는 극단적인 경우에는 쿼리를 최소화한다
+    bestUrl = encodeIssueUrl(parsed.owner, parsed.repo, title.slice(0, 80), '', []);
+  }
+  while (lo <= hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const candidate = encodeIssueUrl(parsed.owner, parsed.repo, title, `${draft.body.slice(0, mid)}${TRUNCATED_BODY_NOTICE}`, draft.labels);
+    if (candidate.length <= maxLength) {
+      bestUrl = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return { url: bestUrl, truncated: true };
+}
+
 /** GitHub Issue 새 창으로 열기 URL (title·body·labels 쿼리를 URL 인코딩해 만든다) */
 export function buildGitHubIssueUrl(repoInput: string, draft: Pick<IssueDraft, 'title' | 'body' | 'labels'>): string | null {
-  const parsed = parseGitHubRepo(repoInput);
-  if (!parsed) return null;
-  const params = new URLSearchParams();
-  params.set('title', draft.title);
-  params.set('body', draft.body);
-  if (draft.labels.length > 0) params.set('labels', draft.labels.join(','));
-  return `https://github.com/${parsed.owner}/${parsed.repo}/issues/new?${params.toString().replace(/\+/g, '%20')}`;
+  return buildGitHubIssueUrlDetailed(repoInput, draft).url;
 }
 
 /** 본문에 코드 펜스가 있어도 깨지지 않도록 더 긴 백틱 펜스로 감싼다 */

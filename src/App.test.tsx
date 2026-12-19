@@ -148,6 +148,9 @@ describe('ReplayLens App', () => {
     const issueLink = screen.getByTestId('open-github-issue');
     expect(issueLink).toHaveAttribute('target', '_blank');
     expect(issueLink.getAttribute('href')).toContain('https://github.com/yunwoo-yu/cs-replay-debugger/issues/new?');
+    // 긴 본문은 6KB 이내로 안전 절단하고 복사 후 붙여넣기 안내를 표시한다
+    expect((issueLink.getAttribute('href') ?? '').length).toBeLessThanOrEqual(6000);
+    expect(screen.getByTestId('issue-url-truncated-note').textContent).toContain('이슈 초안 복사');
 
     const repoInput = screen.getByTestId('issue-repo-input');
     await user.clear(repoInput);

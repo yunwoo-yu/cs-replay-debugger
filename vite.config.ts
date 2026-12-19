@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { defineConfig, loadEnv, type Connect, type Plugin } from 'vite';
 import { getDiagnoseStatus, handleDiagnose } from './src/server/diagnose-handler.ts';
+import { handleGetSessions, handlePostSession } from './src/server/sessions-handler.ts';
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 
@@ -69,6 +70,41 @@ function attachApiMiddleware(middlewares: Connect.Server, env: Record<string, st
       }
       const result = await handleDiagnose(body, { apiKey, model });
       sendJson(res, result.ok ? 200 : 400, result);
+    })();
+  });
+
+  // SDK autoReport.endpoint 수신: POST /api/sessions, 수신 목록: GET /api/sessions
+  middlewares.use('/api/sessions', (req, res) => {
+    if (req.method === 'GET') {
+      try {
+        const url = new URL(req.url ?? '/api/sessions', 'http://127.0.0.1');
+        const rawLimit = url.searchParams.get('limit');
+        sendJson(res, 200, handleGetSessions(rawLimit !== null ? Number(rawLimit) : undefined));
+      } catch {
+        sendJson(res, 200, handleGetSessions());
+      }
+      return;
+    }
+    if (req.method !== 'POST') {
+      sendJson(res, 405, { ok: false, error: 'method_not_allowed', message: 'GET·POST만 허용됩니다.' });
+      return;
+    }
+    void (async () => {
+      let body: unknown;
+      try {
+        const raw = await readRequestBody(req);
+        body = JSON.parse(raw) as unknown;
+      } catch (error) {
+        const tooLarge = error instanceof Error && error.message === 'payload_too_large';
+        sendJson(res, tooLarge ? 413 : 400, {
+          ok: false,
+          error: tooLarge ? 'payload_too_large' : 'invalid_json',
+          message: tooLarge ? '세션 데이터가 너무 큽니다(2MB 이하).' : '요청 본문이 JSON이 아닙니다.',
+        });
+        return;
+      }
+      const result = handlePostSession(body);
+      sendJson(res, result.status, result.body);
     })();
   });
 }

@@ -3,7 +3,7 @@ import { copyTextToClipboard } from '../lib/clipboard.ts';
 import {
   DEFAULT_GITHUB_REPO_URL,
   buildCsSummaryText,
-  buildGitHubIssueUrl,
+  buildGitHubIssueUrlDetailed,
   buildIssueDraftText,
   sourceLabel,
 } from '../lib/diagnosis-format.ts';
@@ -164,13 +164,15 @@ export function DiagnosisPanel({ session, findings, state, onRerun, onExportMark
 
   const effectiveIssueTitle = issueTitle || diagnosis?.issueDraft.title || '';
   const effectiveIssueBody = issueBody || diagnosis?.issueDraft.body || '';
-  const issueUrl = diagnosis
-    ? buildGitHubIssueUrl(issueRepo, {
+  const issueLink = diagnosis
+    ? buildGitHubIssueUrlDetailed(issueRepo, {
         title: effectiveIssueTitle,
         body: effectiveIssueBody,
         labels: diagnosis.issueDraft.labels,
       })
-    : null;
+    : { url: null, truncated: false };
+  const issueUrl = issueLink.url;
+  const issueUrlTruncated = issueLink.truncated;
 
   const eventTime = (eventId: string): number | null => {
     const event = session.events.find((item) => item.id === eventId);
@@ -407,12 +409,12 @@ export function DiagnosisPanel({ session, findings, state, onRerun, onExportMark
                   <section>
                     <p className="mb-1 text-[12px] font-semibold text-ink">타임라인 하이라이트</p>
                     <div className="divide-y divide-line/70">
-                      {diagnosis.timelineHighlights.slice(0, 8).map((highlight) => {
+                      {diagnosis.timelineHighlights.slice(0, 8).map((highlight, index) => {
                         const finding = findings.find((item) => item.eventId === highlight.eventId);
                         const color = finding ? RULE_COLORS[finding.rule] : '#a1a1aa';
                         return (
                           <button
-                            key={`${highlight.eventId}-${highlight.t}`}
+                            key={`${highlight.eventId}-${index}`}
                             type="button"
                             onClick={() => onSeekEvent(highlight.eventId)}
                             className="flex w-full items-start gap-2 px-1 py-1 text-left text-[11px] transition hover:bg-panel-2"
@@ -640,13 +642,23 @@ export function DiagnosisPanel({ session, findings, state, onRerun, onExportMark
                     />
                   </label>
                   {issueUrl ? (
-                    <p
-                      data-testid="issue-url-preview"
-                      title={issueUrl}
-                      className="mt-1 truncate font-mono text-[9.5px] leading-relaxed text-dim"
-                    >
-                      {issueUrl.length > 96 ? `${issueUrl.slice(0, 96)}…` : issueUrl}
-                    </p>
+                    <>
+                      <p
+                        data-testid="issue-url-preview"
+                        title={issueUrl}
+                        className="mt-1 truncate font-mono text-[9.5px] leading-relaxed text-dim"
+                      >
+                        {issueUrl.length > 96 ? `${issueUrl.slice(0, 96)}…` : issueUrl}
+                      </p>
+                      {issueUrlTruncated && (
+                        <p
+                          data-testid="issue-url-truncated-note"
+                          className="mt-1 border-l-2 border-warn bg-warn-soft px-2 py-1.5 text-[10px] leading-relaxed text-warn"
+                        >
+                          본문이 길어 GitHub 링크에는 앞부분만 담았습니다. 전체 내용은 ‘이슈 초안 복사’ 후 GitHub 새 이슈에 붙여넣어 주세요.
+                        </p>
+                      )}
+                    </>
                   ) : (
                     <p className="mt-1 text-[10px] leading-relaxed text-danger">
                       저장소 형식이 올바르지 않아 링크를 만들 수 없습니다. 예: https://github.com/owner/repo

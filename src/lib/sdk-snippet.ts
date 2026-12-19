@@ -13,7 +13,7 @@ const recorder = createSessionRecorder({
   maxEvents: 200,                          // 최근 200개 이벤트만 링 버퍼로 유지
   autoReport: {
     on: ['error', '5xx', '401'],            // 장애 순간 자동 캡처
-    endpoint: '/api/sessions',              // sendBeacon → fetch keepalive 자동 전송
+    endpoint: '/api/sessions',              // compact JSON 자동 전송(이탈 시 sendBeacon, 평시 fetch)
     cooldownMs: 10000,
     onCapture: (session) => console.info('자동 캡처됨', session.id),
   },

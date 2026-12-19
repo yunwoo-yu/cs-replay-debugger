@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { copyTextToClipboard } from '../lib/clipboard.ts';
 import { SDK_BUILD_COMMAND, SDK_MANUAL_SNIPPET, SDK_OPTIONAL_SNIPPET, SDK_PACKAGE_NAME, SDK_SNIPPET } from '../lib/sdk-snippet.ts';
 import { IconCheck, IconCopy, IconUpload } from './icons.tsx';
 
@@ -7,32 +8,6 @@ interface SdkModalProps {
   onClose: () => void;
   /** 세션 JSON 파일 선택 창을 연다 (ReplayLens 업로드로 바로 연결) */
   onUploadClick: () => void;
-}
-
-async function copyToClipboard(text: string): Promise<boolean> {
-  try {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      await navigator.clipboard.writeText(text);
-      return true;
-    }
-  } catch {
-    /* 권한·비보안 컨텍스트에서는 아래 fallback 으로 */
-  }
-  if (typeof document === 'undefined') return false;
-  try {
-    const textarea = document.createElement('textarea');
-    textarea.value = text;
-    textarea.setAttribute('readonly', '');
-    textarea.style.position = 'fixed';
-    textarea.style.opacity = '0';
-    document.body.appendChild(textarea);
-    textarea.select();
-    const ok = document.execCommand('copy');
-    textarea.remove();
-    return ok;
-  } catch {
-    return false;
-  }
 }
 
 export function SdkModal({ open, onClose, onUploadClick }: SdkModalProps) {
@@ -49,7 +24,7 @@ export function SdkModal({ open, onClose, onUploadClick }: SdkModalProps) {
   }, [open, onClose]);
 
   const handleCopy = useCallback(async () => {
-    const ok = await copyToClipboard(SDK_SNIPPET);
+    const ok = await copyTextToClipboard(SDK_SNIPPET);
     setCopyState(ok ? 'copied' : 'failed');
     if (ok) setTimeout(() => setCopyState((state) => (state === 'copied' ? 'idle' : state)), 2200);
   }, []);
@@ -134,9 +109,11 @@ export function SdkModal({ open, onClose, onUploadClick }: SdkModalProps) {
             </div>
             <p className="mt-1 text-[11.5px] leading-relaxed text-muted">
               <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">autoReport</code>를 켜 두면 unhandled error·5xx·401이 터지는 순간
-              최근 이벤트(<code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">maxEvents: 200</code> 링 버퍼)를 자동 캡처해{' '}
-              <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">sendBeacon</code> → <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">fetch keepalive</code>로
-              전송합니다. 쿨다운으로 중복 폭주를 막습니다.
+              최근 이벤트(<code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">maxEvents: 200</code> 링 버퍼)를 자동 캡처해 compact JSON으로{' '}
+              <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">endpoint</code>로 전송합니다(64KB 이하 페이지 이탈 시 <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">sendBeacon</code>, 그 외·64KB 초과 시{' '}
+              <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">fetch</code> POST). 전송 실패 시 <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">onSendError</code>를 부르고
+              localStorage 보류 큐에 저장해 다음 <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">start()</code>·온라인 복구 시 재전송합니다. 쿨다운으로 중복 폭주를 막습니다.{' '}
+              이 앱의 <code className="bg-panel-2 px-1 font-mono text-[10.5px] text-ink">/api/sessions</code>가 수신한 세션은 라이브러리의 ‘서버로 수신된 세션’에서 열 수 있습니다.
             </p>
             <pre
               data-testid="sdk-snippet"
@@ -161,7 +138,7 @@ export function SdkModal({ open, onClose, onUploadClick }: SdkModalProps) {
               <code>{SDK_MANUAL_SNIPPET}</code>
             </pre>
             <p className="mt-1.5 text-[11px] leading-relaxed text-dim">
-              자동 전송을 붙이기 어려운 환경에서는 수동으로 JSON을 내려받아 아래 업로드로 연결하세요.
+              자동 전송을 붙이기 어려운 환경에서는 수동으로 JSON을 내려받아 아래 업로드로 연결하세요. 인앱 브라우저·웹뷰에서는 다운로드가 막힐 수 있어 공유 시트 → 새 탭 → 클립보드 순으로 자동 폴백합니다.
             </p>
           </details>
 

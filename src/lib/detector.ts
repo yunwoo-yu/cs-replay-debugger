@@ -1,4 +1,4 @@
-import { formatClock, formatDuration, pathnameOf, shortUrl } from './format.ts';
+import { formatClock, formatDuration, maskedPathWithSearchOf, pathnameOf, shortUrl } from './format.ts';
 import type {
   Finding,
   FindingSeverity,
@@ -72,9 +72,25 @@ function parseJsonObject(text: string | null | undefined): Record<string, unknow
     const parsed = JSON.parse(text) as unknown;
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
   } catch {
-    /* not json */
+    /* not json — 절단된 JSON 은 아래에서 상태 키만 안전하게 건진다 */
   }
-  return null;
+  // sanitizeBody 등으로 잘려 JSON.parse 가 실패해도 상태·메시지 키는 추출한다
+  const partial: Record<string, unknown> = {};
+  const pair = /"(status|state|result|message|error|detail|paid|approved|completed)"\s*:\s*("(?:[^"\\]|\\.)*"|true|false|null|-?\d+(?:\.\d+)?)/g;
+  let match: RegExpExecArray | null;
+  let count = 0;
+  while ((match = pair.exec(text)) !== null && count < 20) {
+    count += 1;
+    const key = match[1];
+    const rawValue = match[2];
+    if (!key || rawValue === undefined) continue;
+    try {
+      partial[key] = JSON.parse(rawValue) as unknown;
+    } catch {
+      /* ignore */
+    }
+  }
+  return Object.keys(partial).length > 0 ? partial : null;
 }
 
 function responseMessage(body: string | null | undefined): string | null {
@@ -85,19 +101,37 @@ function responseMessage(body: string | null | undefined): string | null {
 }
 
 /** 2xx 응답 본문이 "처리 완료"를 뜻하는지 판별한다 (status/state/result 또는 불리언 플래그) */
-export function responseIndicatesSuccess(body: string | null | undefined): { ok: boolean; detail: string } {
-  const json = parseJsonObject(body);
-  if (!json) return { ok: false, detail: '' };
+function findSuccessSignal(value: unknown, depth = 0): { ok: boolean; detail: string } {
+  if (depth > 4 || value === null || typeof value !== 'object') return { ok: false, detail: '' };
+  if (Array.isArray(value)) {
+    for (const item of value.slice(0, 50)) {
+      const found = findSuccessSignal(item, depth + 1);
+      if (found.ok) return found;
+    }
+    return { ok: false, detail: '' };
+  }
+  const record = value as Record<string, unknown>;
   for (const key of ['status', 'state', 'result']) {
-    const value = json[key];
-    if (typeof value === 'string' && STATE_SUCCESS_VALUES.has(value.toUpperCase())) {
-      return { ok: true, detail: `${key}=${value.toUpperCase()}` };
+    const field = record[key];
+    if (typeof field === 'string' && STATE_SUCCESS_VALUES.has(field.toUpperCase())) {
+      return { ok: true, detail: `${key}=${field.toUpperCase()}` };
     }
   }
   for (const key of ['paid', 'approved', 'completed']) {
-    if (json[key] === true) return { ok: true, detail: `${key}=true` };
+    if (record[key] === true) return { ok: true, detail: `${key}=true` };
+  }
+  // { data: { status: 'PAID' } } 같은 중첩 응답도 확인한다
+  for (const child of Object.values(record)) {
+    const found = findSuccessSignal(child, depth + 1);
+    if (found.ok) return found;
   }
   return { ok: false, detail: '' };
+}
+
+export function responseIndicatesSuccess(body: string | null | undefined): { ok: boolean; detail: string } {
+  const json = parseJsonObject(body);
+  if (!json) return { ok: false, detail: '' };
+  return findSuccessSignal(json);
 }
 
 /** 완료 응답의 본문을 증거용으로 짧게 자른다 */
@@ -191,7 +225,8 @@ export function detectFindings(session: Session): Finding[] {
   // -------------------------------------------------------------------------
   const groups = new Map<string, NetworkEvent[]>();
   for (const net of networks) {
-    const key = `${net.method.toUpperCase()} ${pathnameOf(net.url)} ${net.requestBody ?? ''}`;
+    // 경로만이 아니라 (이미 마스킹된) 쿼리스트링까지 키에 포함해 검색·페이지네이션 GET 오탐을 막는다
+    const key = `${net.method.toUpperCase()} ${maskedPathWithSearchOf(net.url)} ${net.requestBody ?? ''}`;
     const bucket = groups.get(key) ?? [];
     bucket.push(net);
     groups.set(key, bucket);

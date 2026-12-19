@@ -10,6 +10,8 @@ interface PagesContext {
   env: Env;
 }
 
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
 function jsonResponse(payload: unknown, status: number): Response {
   return new Response(JSON.stringify(payload), {
     status,
@@ -25,13 +27,24 @@ function jsonResponse(payload: unknown, status: number): Response {
  */
 export async function onRequestPost(context: PagesContext): Promise<Response> {
   const contentLength = Number(context.request.headers.get('content-length') ?? '0');
-  if (contentLength > 2 * 1024 * 1024) {
+  if (Number.isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return jsonResponse({ ok: false, error: 'payload_too_large', message: '세션 데이터가 너무 큽니다(2MB 이하).' }, 413);
+  }
+
+  // content-length 헤더가 없거나 작게 보고돼도 실제 바이트 수로 413 을 판정한다
+  let raw: string;
+  try {
+    raw = await context.request.text();
+  } catch {
+    return jsonResponse({ ok: false, error: 'invalid_body', message: '요청 본문을 읽지 못했습니다.' }, 400);
+  }
+  if (new TextEncoder().encode(raw).byteLength > MAX_BODY_BYTES) {
     return jsonResponse({ ok: false, error: 'payload_too_large', message: '세션 데이터가 너무 큽니다(2MB 이하).' }, 413);
   }
 
   let body: unknown;
   try {
-    body = (await context.request.json()) as unknown;
+    body = JSON.parse(raw) as unknown;
   } catch {
     return jsonResponse({ ok: false, error: 'invalid_json', message: '요청 본문이 JSON이 아닙니다.' }, 400);
   }

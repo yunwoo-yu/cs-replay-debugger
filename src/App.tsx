@@ -11,8 +11,9 @@ import { fetchDiagnoseStatus, requestDiagnosis } from './lib/diagnose-client.ts'
 import { detectFindings } from './lib/detector.ts';
 import { exportSessionJson } from '@replay-lens/sdk';
 import { buildDiagnosisExport, buildMarkdownReport } from './lib/diagnosis-format.ts';
-import { downloadTextFile, slugifyForFilename } from './lib/download.ts';
+import { downloadOutcomeMessage, downloadTextFile, slugifyForFilename, type DownloadOutcome } from './lib/download.ts';
 import { importSessionFromJson } from './lib/log-import.ts';
+import { fetchReceivedSessions, type ReceivedSessionItem } from './lib/sessions-client.ts';
 import type { DiagnoseStatus, Session } from './lib/types.ts';
 
 type SessionOrigin = 'prerecorded' | 'live' | 'imported';
@@ -33,6 +34,8 @@ export default function App() {
   const [dragging, setDragging] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
   const [sdkOpen, setSdkOpen] = useState(false);
+  const [receivedSessions, setReceivedSessions] = useState<ReceivedSessionItem[]>([]);
+  const [refreshingReceived, setRefreshingReceived] = useState(false);
 
   const diagnosisToken = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -52,6 +55,28 @@ export default function App() {
     const timer = setTimeout(() => setNotice(null), 6000);
     return () => clearTimeout(timer);
   }, [notice]);
+
+  const refreshReceivedSessions = useCallback(async () => {
+    setRefreshingReceived(true);
+    try {
+      const items = await fetchReceivedSessions();
+      setReceivedSessions(items);
+    } finally {
+      setRefreshingReceived(false);
+    }
+  }, []);
+
+  // 라이브러리 화면을 열 때마다 SDK autoReport 로 수신된 세션 목록을 새로 확인한다
+  useEffect(() => {
+    if (view !== 'library') return;
+    let alive = true;
+    void fetchReceivedSessions().then((items) => {
+      if (alive) setReceivedSessions(items);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [view]);
 
   const runDiagnosis = useCallback(async (session: Session) => {
     const token = ++diagnosisToken.current;
@@ -79,13 +104,20 @@ export default function App() {
 
   const handleImportedText = useCallback(
     (text: string, fileName: string) => {
-      const result = importSessionFromJson(text, fileName);
-      if (!result.ok) {
-        setNotice({ tone: 'error', text: result.error });
-        return;
+      try {
+        const result = importSessionFromJson(text, fileName);
+        if (!result.ok) {
+          setNotice({ tone: 'error', text: result.error });
+          return;
+        }
+        setNotice({ tone: 'ok', text: result.summary });
+        openSession(result.session, result.kind === 'native' ? 'prerecorded' : 'imported');
+      } catch (error) {
+        setNotice({
+          tone: 'error',
+          text: `로그를 불러오는 중 오류가 발생했습니다${error instanceof Error ? ` (${error.message})` : ''}.`,
+        });
       }
-      setNotice({ tone: 'ok', text: result.summary });
-      openSession(result.session, result.kind === 'native' ? 'prerecorded' : 'imported');
     },
     [openSession],
   );
@@ -176,6 +208,12 @@ export default function App() {
     return { session: activeSession, result: diagnosisState.result, findings };
   };
 
+  const notifyDownloadOutcome = useCallback(async (download: Promise<DownloadOutcome>) => {
+    const outcome = await download;
+    const message = downloadOutcomeMessage(outcome);
+    if (message) setNotice(message);
+  }, []);
+
   const exportMarkdown = () => {
     const ready = requireReadyDiagnosis();
     if (!ready) return;
@@ -185,7 +223,9 @@ export default function App() {
       model: ready.result.model,
       warning: ready.result.warning,
     });
-    downloadTextFile(`replaylens-report-${slugifyForFilename(ready.session.appName)}.md`, markdown, 'text/markdown;charset=utf-8');
+    void notifyDownloadOutcome(
+      downloadTextFile(`replaylens-report-${slugifyForFilename(ready.session.appName)}.md`, markdown, 'text/markdown;charset=utf-8'),
+    );
   };
 
   const exportJson = () => {
@@ -197,15 +237,23 @@ export default function App() {
       model: ready.result.model,
       warning: ready.result.warning,
     });
-    downloadTextFile(`replaylens-report-${slugifyForFilename(ready.session.appName)}.json`, JSON.stringify(exported, null, 2), 'application/json;charset=utf-8');
+    void notifyDownloadOutcome(
+      downloadTextFile(
+        `replaylens-report-${slugifyForFilename(ready.session.appName)}.json`,
+        JSON.stringify(exported, null, 2),
+        'application/json;charset=utf-8',
+      ),
+    );
   };
 
   const exportSession = () => {
     if (!activeSession) return;
-    downloadTextFile(
-      `replaylens-session-${slugifyForFilename(activeSession.appName)}.json`,
-      exportSessionJson(activeSession, new Date().toISOString()),
-      'application/json;charset=utf-8',
+    void notifyDownloadOutcome(
+      downloadTextFile(
+        `replaylens-session-${slugifyForFilename(activeSession.appName)}.json`,
+        exportSessionJson(activeSession, new Date().toISOString()),
+        'application/json;charset=utf-8',
+      ),
     );
   };
 
@@ -237,6 +285,10 @@ export default function App() {
             onUploadClick={() => fileInputRef.current?.click()}
             onLoadSampleLog={() => void loadSampleLog()}
             loadingSample={loadingSample}
+            receivedSessions={receivedSessions}
+            onOpenReceived={(session) => openSession(session, session.env.source === 'live' ? 'live' : 'imported')}
+            onRefreshReceived={() => void refreshReceivedSessions()}
+            refreshingReceived={refreshingReceived}
           />
         )}
 

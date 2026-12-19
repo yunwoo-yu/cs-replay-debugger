@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { detectFindings, summarizeFindings } from '../detector.ts';
+import { detectFindings, responseIndicatesSuccess, summarizeFindings } from '../detector.ts';
 import { diffSnapshots } from '../state-diff.ts';
 import type { Session, SessionEvent, UiSnapshot } from '../types.ts';
 import { prerecordedSessions } from '../../data/sessions.ts';
@@ -259,6 +259,61 @@ describe('결정론적 탐지기 — 규칙별', () => {
     expect(unhandled).toHaveLength(2);
     expect(unhandled[0]?.severity).toBe('critical');
     expect(unhandled[1]?.severity).toBe('warning');
+  });
+
+  it('M-11: duplicate_request 키는 (마스킹된) 쿼리스트링을 포함해 검색·페이지네이션 오탐을 막는다', () => {
+    const differentQueries = detectFindings(
+      makeSession([
+        net(1000, { method: 'GET', requestBody: null, url: 'https://test.local/api/search?q=a' }),
+        net(1000, { method: 'GET', requestBody: null, t: 1250, url: 'https://test.local/api/search?q=ab' }),
+      ]),
+    );
+    expect(differentQueries.filter((f) => f.rule === 'duplicate_request')).toEqual([]);
+
+    const pages = detectFindings(
+      makeSession([
+        net(1000, { method: 'GET', requestBody: null, url: 'https://test.local/api/orders?page=1' }),
+        net(1000, { method: 'GET', requestBody: null, t: 1250, url: 'https://test.local/api/orders?page=2' }),
+      ]),
+    );
+    expect(pages.filter((f) => f.rule === 'duplicate_request')).toEqual([]);
+
+    const sameQuery = detectFindings(
+      makeSession([
+        net(1000, { method: 'GET', requestBody: null, url: 'https://test.local/api/search?q=a&token=%5BREDACTED%5D' }),
+        net(1000, { method: 'GET', requestBody: null, t: 1250, url: 'https://test.local/api/search?q=a&token=other' }),
+      ]),
+    );
+    // 민감 쿼리 값이 달라도 마스킹된 키로 묶어 같은 요청으로 판별한다
+    expect(sameQuery.filter((f) => f.rule === 'duplicate_request')).toHaveLength(1);
+  });
+
+  it('L-5: sanitizeBody 로 잘려 JSON.parse 가 실패해도 응답 본문의 상태 키를 안전하게 읽는다', () => {
+    const truncated = '{"orderId":"ORD-1","status":"PAID","amount":49000,"items":[{"note":"trunc';
+    expect(responseIndicatesSuccess(truncated)).toEqual({ ok: true, detail: 'status=PAID' });
+    expect(responseIndicatesSuccess('{"data":{"status":"PAID"}}')).toEqual({ ok: true, detail: 'status=PAID' });
+    expect(responseIndicatesSuccess('{"approved":true,"note":"trunc')).toEqual({ ok: true, detail: 'approved=true' });
+    expect(responseIndicatesSuccess('{"status":"PENDING"}')).toEqual({ ok: false, detail: '' });
+
+    // 잘린 응답 본문이어도 상태 불일치(b) 탐지가 동작한다
+    const pendingState: UiSnapshot = { screen: '확인', path: '/', fields: { '진행 상태': '완료 확인 중...' }, flags: [] };
+    const findings = detectFindings(
+      makeSession(
+        [
+          { id: '', t: 100, type: 'state', snapshot: pendingState, diff: [] },
+          net(1000, {
+            method: 'GET',
+            requestBody: null,
+            t: 1000,
+            durationMs: 500,
+            responseBody: '{"status":"PAID","items":[{"note":"trunc',
+          }),
+          { id: '', t: 6000, type: 'state', snapshot: { screen: '확인', path: '/', fields: { '진행 상태': '입력 중' }, flags: [] }, diff: [] },
+        ],
+        pendingState,
+      ),
+    );
+    expect(findings.filter((f) => f.rule === 'state_mismatch')).toHaveLength(1);
   });
 
   it('아무 신호도 없는 정상 세션은 빈 배열', () => {

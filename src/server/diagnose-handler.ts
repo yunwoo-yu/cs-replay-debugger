@@ -18,6 +18,12 @@ import type {
 export const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 export const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const MAX_DIAGNOSE_EVENTS = 160;
+/** 프롬프트에 포함할 상위 findings 개수 (나머지는 개수만 요약) */
+export const MAX_DIAGNOSE_FINDINGS = 24;
+/** Gemini 입력 프롬프트 문자 상한 (토큰 폭주·2MB 본문 한도 방지) */
+export const MAX_PROMPT_CHARS = 50_000;
+/** Gemini 구조화 JSON 출력 토큰 한도 */
+export const MAX_OUTPUT_TOKENS = 8192;
 
 export interface DiagnoseHandlerOptions {
   apiKey?: string | null;
@@ -225,7 +231,7 @@ function describeEventForPrompt(event: SessionEvent): string {
     case 'error':
       return `${head}${event.kind}: ${truncate(event.message, 200)}`;
     case 'state':
-      return `${head}state [${event.snapshot.screen}] ${stateEventSummary(event)} | fields: ${truncate(JSON.stringify(event.snapshot.fields), 300)}${event.snapshot.flags.length ? ` | flags: ${event.snapshot.flags.join(' / ')}` : ''}`;
+      return `${head}state [${event.snapshot.screen}] ${stateEventSummary(event)} | fields: ${truncate(JSON.stringify(event.snapshot.fields), 300)}${event.snapshot.flags.length ? ` | flags: ${truncate(event.snapshot.flags.join(' / '), 200)}` : ''}`;
   }
 }
 
@@ -234,20 +240,28 @@ export function buildDiagnosisUserPrompt(session: Session, findings: Finding[]):
   lines.push('아래 세션을 진단해 responseSchema 형식의 JSON으로만 응답하라.');
   lines.push('');
   lines.push('[세션 정보]');
-  lines.push(`- 제목: ${session.title}`);
-  lines.push(`- 앱: ${session.appName} (${session.category})`);
-  lines.push(`- 고객 제보: ${session.scenario}`);
+  lines.push(`- 제목: ${truncate(session.title, 240)}`);
+  lines.push(`- 앱: ${truncate(session.appName, 120)} (${truncate(session.category, 60)})`);
+  lines.push(`- 고객 제보: ${truncate(session.scenario, 600)}`);
   lines.push(`- 시작: ${session.startedAt} · 길이: ${formatDuration(session.durationMs)} · 이벤트: ${session.events.length}개`);
-  lines.push(`- 환경: ${[session.env.device, session.env.browser, session.env.appVersion].filter(Boolean).join(' / ') || '—'}`);
-  lines.push(`- 초기 화면: [${session.initialState.screen}] ${JSON.stringify(session.initialState.fields)}`);
+  lines.push(`- 환경: ${truncate([session.env.device, session.env.browser, session.env.appVersion].filter(Boolean).join(' / ') || '—', 200)}`);
+  lines.push(`- 초기 화면: [${truncate(session.initialState.screen, 120)}] ${truncate(JSON.stringify(session.initialState.fields), 1200)}`);
+  if (session.initialState.flags.length > 0) {
+    lines.push(`- 초기 플래그: ${truncate(session.initialState.flags.join(' / '), 400)}`);
+  }
   lines.push('');
   lines.push(`[규칙 엔진 탐지 신호 ${findings.length}건 — 이미 검증된 사실]`);
   if (findings.length === 0) lines.push('- 없음');
-  for (const finding of findings) {
-    lines.push(`- ${finding.id} | eventId=${finding.eventId} | t=${formatClock(finding.t)} | ${finding.rule} (${finding.severity}) | ${finding.title}`);
-    lines.push(`    요약: ${finding.summary}`);
-    lines.push(`    근거: ${finding.evidence.join(' ; ')}`);
-    lines.push(`    관련 이벤트: ${finding.relatedEventIds.join(', ')}`);
+  const shownFindings = findings.slice(0, MAX_DIAGNOSE_FINDINGS);
+  for (const finding of shownFindings) {
+    lines.push(`- ${finding.id} | eventId=${finding.eventId} | t=${formatClock(finding.t)} | ${finding.rule} (${finding.severity}) | ${truncate(finding.title, 240)}`);
+    lines.push(`    요약: ${truncate(finding.summary, 600)}`);
+    const evidence = finding.evidence.slice(0, 4).map((item) => truncate(item, 200)).join(' ; ');
+    lines.push(`    근거: ${truncate(evidence, 800)}`);
+    lines.push(`    관련 이벤트: ${finding.relatedEventIds.slice(0, 12).join(', ')}`);
+  }
+  if (findings.length > shownFindings.length) {
+    lines.push(`- (상위 ${shownFindings.length}건만 표시, 나머지 ${findings.length - shownFindings.length}건 생략 — 전체 ${findings.length}건)`);
   }
   lines.push('');
   lines.push('[관련 클라이언트/핸들러 코드 컨텍스트 — fixPatch의 before/after와 regressionTest의 기준 코드]');
@@ -255,15 +269,31 @@ export function buildDiagnosisUserPrompt(session: Session, findings: Finding[]):
   if (codeContext === '') {
     lines.push('- 제공된 코드 컨텍스트 없음. 세션의 엔드포인트·상태코드·화면 필드만 근거로 재현 가능한 TypeScript 클라이언트 핸들러를 제안하라.');
   } else {
-    lines.push(codeContext);
+    lines.push(truncate(codeContext, 24_000));
   }
   lines.push('');
   lines.push('[이벤트 타임라인]');
-  const events = session.events.slice(-MAX_DIAGNOSE_EVENTS);
+  const candidates = session.events.slice(-MAX_DIAGNOSE_EVENTS);
   if (session.events.length > MAX_DIAGNOSE_EVENTS) {
     lines.push(`(최근 ${MAX_DIAGNOSE_EVENTS}개만 표시, 앞부분 ${session.events.length - MAX_DIAGNOSE_EVENTS}개 생략)`);
   }
-  for (const event of events) lines.push(`- ${describeEventForPrompt(event)}`);
+  // 프롬프트 전체 문자 예산 안에서 최신 이벤트부터 채운다
+  let remaining = MAX_PROMPT_CHARS - lines.join('\n').length - 120;
+  const chosen: string[] = [];
+  for (let index = candidates.length - 1; index >= 0; index -= 1) {
+    const event = candidates[index];
+    if (!event) continue;
+    const line = `- ${describeEventForPrompt(event)}`;
+    if (line.length + 1 > remaining) break;
+    chosen.push(line);
+    remaining -= line.length + 1;
+  }
+  chosen.reverse();
+  const budgetOmitted = candidates.length - chosen.length;
+  if (budgetOmitted > 0) {
+    lines.push(`(프롬프트 예산 ${MAX_PROMPT_CHARS.toLocaleString()}자에 맞춰 앞부분 ${budgetOmitted}개 이벤트를 추가 생략)`);
+  }
+  for (const line of chosen) lines.push(line);
   return lines.join('\n');
 }
 
@@ -275,6 +305,9 @@ export function buildGeminiRequestBody(session: Session, findings: Finding[]) {
       temperature: 0.2,
       responseMimeType: 'application/json',
       responseSchema: GEMINI_RESPONSE_SCHEMA,
+      maxOutputTokens: MAX_OUTPUT_TOKENS,
+      // 2.5 Flash 는 thinking 이 기본 활성이라 구조화 JSON 이 MAX_TOKENS 로 잘리지 않게 끈다
+      thinkingConfig: { thinkingBudget: 0 },
     },
   };
 }
@@ -300,6 +333,11 @@ export function extractGeminiText(payload: GeminiGenerateContentResponse): strin
     .join('')
     .trim();
   return text === '' ? null : text;
+}
+
+/** 응답이 출력 토큰 한도 등으로 끝난 이유 (STOP, MAX_TOKENS, SAFETY …) */
+export function extractGeminiFinishReason(payload: GeminiGenerateContentResponse): string | null {
+  return payload.candidates?.[0]?.finishReason ?? null;
 }
 
 function parseJsonFromText(text: string): unknown | undefined {
@@ -411,14 +449,51 @@ const FALLBACK_WARNINGS: Record<string, string> = {
   gemini_schema_mismatch: 'Gemini 응답이 진단 스키마(3줄 요약·수정 패치·회귀 테스트·이슈/CS 초안)와 맞지 않아 결정론적 폴백으로 전환했습니다.',
   gemini_timeout: 'Gemini 응답 시간이 초과되어 결정론적 폴백 진단으로 전환했습니다.',
   gemini_network_error: 'Gemini 호출에 실패해 결정론적 폴백 진단으로 전환했습니다.',
+  gemini_max_tokens: 'Gemini 응답이 출력 토큰 한도(MAX_TOKENS)에 도달해 잘렸습니다. 결정론적 폴백 진단으로 전환했습니다.',
 };
 
-function describeHttpFallback(status: number): string {
-  if (status === 429) return 'Gemini API 무료 한도(429)에 걸려 결정론적 폴백 진단으로 전환했습니다. 잠시 후 다시 진단해 주세요.';
-  if (status === 400 || status === 401 || status === 403) {
-    return `Gemini API 인증·요청 오류(${status})로 결정론적 폴백 진단으로 전환했습니다. GEMINI_API_KEY 설정을 확인하세요.`;
+function isApiKeyErrorDetail(detail: string | null): boolean {
+  if (!detail) return false;
+  return /api[_ ]?key|API_KEY|invalid key|key not valid|permission/i.test(detail);
+}
+
+/** HTTP 오류 상태를 키 오류·용량 초과·한도 초과·일반 요청 오류로 구분해 안내한다 */
+export function describeHttpFallback(status: number, detail?: string | null): string {
+  const suffix = detail ? ` (${truncate(detail, 180)})` : '';
+  if (status === 429) {
+    return `Gemini API 무료 한도(429)에 걸려 결정론적 폴백 진단으로 전환했습니다. 잠시 후 다시 진단해 주세요.${suffix}`;
   }
-  return `Gemini API 오류(${status})로 결정론적 폴백 진단으로 전환했습니다.`;
+  if (status === 413) {
+    return `Gemini API 요청 크기 초과(413)로 결정론적 폴백 진단으로 전환했습니다. 세션을 줄이거나 다시 진단해 주세요.${suffix}`;
+  }
+  if (status === 400) {
+    if (isApiKeyErrorDetail(detail ?? null)) {
+      return `Gemini API 키 인증 오류(400)로 결정론적 폴백 진단으로 전환했습니다. GEMINI_API_KEY 설정을 확인하세요.${suffix}`;
+    }
+    return `Gemini API 요청 오류(400)로 결정론적 폴백 진단으로 전환했습니다. 세션 데이터가 크거나 요청 형식에 문제가 있을 수 있습니다.${suffix}`;
+  }
+  if (status === 401 || status === 403) {
+    return `Gemini API 인증 오류(${status})로 결정론적 폴백 진단으로 전환했습니다. GEMINI_API_KEY 설정을 확인하세요.${suffix}`;
+  }
+  return `Gemini API 오류(${status})로 결정론적 폴백 진단으로 전환했습니다.${suffix}`;
+}
+
+/** Gemini 오류 응답 본문에서 사람이 읽을 수 있는 메시지를 짧게 추출한다 */
+async function readGeminiErrorDetail(response: Response): Promise<string | null> {
+  try {
+    if (!response || typeof (response as Response).text !== 'function') return null;
+    const text = await response.text();
+    if (!text) return null;
+    try {
+      const parsed = JSON.parse(text) as { error?: { message?: string; status?: string } };
+      const message = parsed.error?.message ?? parsed.error?.status;
+      return message ? truncate(message, 180) : null;
+    } catch {
+      return truncate(text.trim(), 180) || null;
+    }
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -474,7 +549,8 @@ export async function handleDiagnose(rawBody: unknown, options: DiagnoseHandlerO
     });
 
     if (!response.ok) {
-      return fallback(`gemini_http_${response.status}`, describeHttpFallback(response.status));
+      const detail = await readGeminiErrorDetail(response);
+      return fallback(`gemini_http_${response.status}`, describeHttpFallback(response.status, detail));
     }
 
     let payload: GeminiGenerateContentResponse;
@@ -484,22 +560,32 @@ export async function handleDiagnose(rawBody: unknown, options: DiagnoseHandlerO
       return fallback('gemini_invalid_json', FALLBACK_WARNINGS.gemini_invalid_json ?? '');
     }
 
+    const finishReason = extractGeminiFinishReason(payload);
     const text = extractGeminiText(payload);
     if (!text) {
       const blocked = payload.promptFeedback?.blockReason;
       if (blocked) {
         return fallback(`gemini_blocked_${blocked}`, `Gemini가 응답을 거부(${blocked})해 결정론적 폴백 진단으로 전환했습니다.`);
       }
+      if (finishReason === 'MAX_TOKENS') {
+        return fallback('gemini_max_tokens', FALLBACK_WARNINGS.gemini_max_tokens ?? '');
+      }
       return fallback('gemini_empty_response', FALLBACK_WARNINGS.gemini_empty_response ?? '');
     }
 
     const json = parseJsonFromText(text);
     if (json === undefined) {
+      if (finishReason === 'MAX_TOKENS') {
+        return fallback('gemini_max_tokens', FALLBACK_WARNINGS.gemini_max_tokens ?? '');
+      }
       return fallback('gemini_invalid_json', FALLBACK_WARNINGS.gemini_invalid_json ?? '');
     }
 
     const diagnosis = parseDiagnosisCandidate(json);
     if (!diagnosis) {
+      if (finishReason === 'MAX_TOKENS') {
+        return fallback('gemini_max_tokens', FALLBACK_WARNINGS.gemini_max_tokens ?? '');
+      }
       return fallback('gemini_schema_mismatch', FALLBACK_WARNINGS.gemini_schema_mismatch ?? '');
     }
 

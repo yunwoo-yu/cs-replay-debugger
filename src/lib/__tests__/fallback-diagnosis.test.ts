@@ -9,9 +9,11 @@ import {
 } from '../fallback-diagnosis.ts';
 import {
   DEFAULT_GITHUB_REPO_URL,
+  GITHUB_ISSUE_URL_MAX_LENGTH,
   buildCsSummaryText,
   buildDiagnosisExport,
   buildGitHubIssueUrl,
+  buildGitHubIssueUrlDetailed,
   buildIssueDraftText,
   buildMarkdownReport,
   buildSessionExport,
@@ -219,19 +221,27 @@ describe('리포트 내보내기', () => {
     expect(parseGitHubRepo('not-a-repo')).toBeNull();
     expect(parseGitHubRepo('')).toBeNull();
 
-    const url = buildGitHubIssueUrl('https://github.com/acme/web-app', diagnosis.issueDraft);
-    expect(url).not.toBeNull();
-    expect(url).toContain('https://github.com/acme/web-app/issues/new?');
-    expect(url).not.toContain('+');
-    const params = new URLSearchParams((url ?? '').split('?')[1]);
+    // 긴 이슈 본문은 URL 길이 한도(6KB) 안으로 안전 절단하고 truncated:true 로 알린다
+    const detailed = buildGitHubIssueUrlDetailed('https://github.com/acme/web-app', diagnosis.issueDraft);
+    expect(detailed.truncated).toBe(true);
+    expect(detailed.url).not.toBeNull();
+    expect(detailed.url!.length).toBeLessThanOrEqual(GITHUB_ISSUE_URL_MAX_LENGTH);
+    expect(detailed.url).toContain('https://github.com/acme/web-app/issues/new?');
+    expect(detailed.url).not.toContain('+');
+    const params = new URLSearchParams((detailed.url ?? '').split('?')[1]);
     expect(params.get('title')).toBe(diagnosis.issueDraft.title);
-    expect(params.get('body')).toBe(diagnosis.issueDraft.body);
     expect(params.get('labels')).toBe('bug,payment,auth');
+    const truncatedBody = params.get('body') ?? '';
+    expect(diagnosis.issueDraft.body.startsWith(truncatedBody.slice(0, 60))).toBe(true);
+    expect(truncatedBody).toContain('이슈 초안을 복사해');
+    expect(buildGitHubIssueUrl('https://github.com/acme/web-app', diagnosis.issueDraft)).toBe(detailed.url);
 
+    // 짧은 본문은 그대로 URL 에 담긴다
     const edited = buildGitHubIssueUrl('https://github.com/acme/web-app', { ...diagnosis.issueDraft, title: '수정한 제목', body: '수정한 본문' });
     const editedParams = new URLSearchParams((edited ?? '').split('?')[1]);
     expect(editedParams.get('title')).toBe('수정한 제목');
     expect(editedParams.get('body')).toBe('수정한 본문');
+    expect(buildGitHubIssueUrlDetailed('https://github.com/acme/web-app', { ...diagnosis.issueDraft, title: '수정한 제목', body: '수정한 본문' }).truncated).toBe(false);
     expect(buildGitHubIssueUrl('invalid', diagnosis.issueDraft)).toBeNull();
     expect(buildGitHubIssueUrl(DEFAULT_GITHUB_REPO_URL, diagnosis.issueDraft)).toContain('https://github.com/yunwoo-yu/cs-replay-debugger/issues/new?');
     expect(buildIssueDraftText({ title: 'T', body: 'B' })).toBe('T\n\nB');

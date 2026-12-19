@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { formatClock } from '../lib/format.ts';
+import { SANDBOX_SCENARIO_KEYS, sandboxTagForScenarioKey } from '../lib/scenario-playbooks.ts';
 import type { Session } from '../lib/types.ts';
 import { createSessionRecorder, type RecorderHandle } from '@replay-lens/sdk';
 import { runAutoScript } from '../sandbox/auto-script.ts';
@@ -68,12 +69,13 @@ export function SandboxView({ onComplete }: SandboxViewProps) {
     setAutoError(null);
     setAutoRunning(false);
     setAutoCaptured(null);
+    const scenarioKey = SANDBOX_SCENARIO_KEYS[scenario.id];
     const rec = createSessionRecorder({
       appName: scenario.appName,
       title: `${scenario.title} — 라이브 녹화`,
       scenario: `${scenario.description}`,
       category: '라이브 녹화',
-      tags: ['live-recording', scenario.id],
+      tags: ['live-recording', scenario.id, ...(scenarioKey ? [sandboxTagForScenarioKey(scenarioKey)] : [])],
       transport: createSandboxTransport(scenario.id),
       root: appRef.current,
       envUrl: scenario.envUrl,

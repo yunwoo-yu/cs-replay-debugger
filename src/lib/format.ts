@@ -33,6 +33,44 @@ export function pathnameOf(rawUrl: string): string {
   }
 }
 
+/** 경로 + (마스킹된) 쿼리스트링. 중복 요청 판별 키처럼 쿼리 의미가 필요한 곳에 쓴다. */
+export function pathWithSearchOf(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl, 'http://localhost');
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
+/** 민감 쿼리 키 패턴 (SDK masking.ts 와 같은 규칙, 서버 공용 번들용 경량 복제) */
+const SENSITIVE_QUERY_KEY_PATTERN =
+  /(pass(word|wd|phrase)?|pwd|secret|token|authorization|auth|cookie|session|rrno|resident|ssn|card|cvc|cvv|account|phone|tel|mobile|birth|otp|one[_-]?time|cc-(?:number|name|exp|csc|cvv|type)|credit[_-]?card|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret|주민|비밀번호|계좌|카드|인증번호)/i;
+
+/** 경로 + 쿼리스트링 중 민감 키의 값만 [REDACTED] 로 치환한 형태 (중복 요청 판별 키용) */
+export function maskedPathWithSearchOf(rawUrl: string): string {
+  try {
+    const url = new URL(rawUrl, 'http://localhost');
+    let search = url.search;
+    if (search !== '') {
+      search = search.replace(/([?&])([^=&#]+)=([^&#]*)/g, (match, sep: string, rawKey: string) => {
+        let key = rawKey;
+        try {
+          key = decodeURIComponent(rawKey.replace(/\+/g, ' '));
+        } catch {
+          /* 그대로 사용 */
+        }
+        if (/^token[_-]?type$/i.test(key)) return match;
+        if (!SENSITIVE_QUERY_KEY_PATTERN.test(key)) return match;
+        return `${sep}${rawKey}=[REDACTED]`;
+      });
+    }
+    return `${url.pathname}${search}`;
+  } catch {
+    return rawUrl;
+  }
+}
+
 export function hostOf(rawUrl: string): string {
   try {
     return new URL(rawUrl, 'http://localhost').host;

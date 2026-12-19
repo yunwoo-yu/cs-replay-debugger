@@ -64,7 +64,7 @@ function EventDetail({ event }: { event: SessionEvent }) {
             </pre>
           </div>
         )}
-        {(event.requestBody ?? event.responseBody ?? '').includes('[REDACTED]') && (
+        {[event.requestBody, event.responseBody].some((body) => /\[REDACTED\]|%5BREDACTED%5D/i.test(body ?? '')) && (
           <p className="mt-1.5 text-[10px] text-ok">● 민감정보는 리코더 단계에서 [REDACTED] 로 마스킹되어 저장되었습니다.</p>
         )}
       </div>
