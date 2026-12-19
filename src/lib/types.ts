@@ -195,6 +195,7 @@ export type Finding = z.infer<typeof findingSchema>;
 
 export const severitySchema = z.enum(['critical', 'high', 'medium', 'low']);
 export type DiagnosisSeverity = z.infer<typeof severitySchema>;
+export type DiagnoseSeverity = DiagnosisSeverity;
 
 export const likelihoodSchema = z.enum(['high', 'medium', 'low']);
 export const actionPrioritySchema = z.enum(['P0', 'P1', 'P2']);
@@ -207,12 +208,15 @@ export const suspectedCauseSchema = z.object({
   relatedEventIds: z.array(z.string()),
 });
 
+export type SuspectedCause = z.infer<typeof suspectedCauseSchema>;
+
 export const recommendedActionSchema = z.object({
   priority: actionPrioritySchema,
   audience: actionAudienceSchema,
   action: z.string().min(1),
   rationale: z.string(),
 });
+export type RecommendedAction = z.infer<typeof recommendedActionSchema>;
 
 export const timelineHighlightSchema = z.object({
   eventId: z.string(),

@@ -1,0 +1,42 @@
+import { handleDiagnose } from '../../src/server/diagnose-handler';
+
+interface Env {
+  GEMINI_API_KEY?: string;
+  GEMINI_MODEL?: string;
+}
+
+interface PagesContext {
+  request: Request;
+  env: Env;
+}
+
+function jsonResponse(payload: unknown, status: number): Response {
+  return new Response(JSON.stringify(payload), {
+    status,
+    headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+  });
+}
+
+/**
+ * Cloudflare Pages Function: POST /api/diagnose
+ * GEMINI_API_KEY 는 Cloudflare Pages 프로젝트 환경변수(암호화)에만 둔다. 브라우저로 내려보내지 않는다.
+ */
+export async function onRequestPost(context: PagesContext): Promise<Response> {
+  const contentLength = Number(context.request.headers.get('content-length') ?? '0');
+  if (contentLength > 2 * 1024 * 1024) {
+    return jsonResponse({ ok: false, error: 'payload_too_large', message: '세션 데이터가 너무 큽니다(2MB 이하).' }, 413);
+  }
+
+  let body: unknown;
+  try {
+    body = (await context.request.json()) as unknown;
+  } catch {
+    return jsonResponse({ ok: false, error: 'invalid_json', message: '요청 본문이 JSON이 아닙니다.' }, 400);
+  }
+
+  const result = await handleDiagnose(body, {
+    apiKey: context.env.GEMINI_API_KEY,
+    model: context.env.GEMINI_MODEL,
+  });
+  return jsonResponse(result, result.ok ? 200 : 400);
+}

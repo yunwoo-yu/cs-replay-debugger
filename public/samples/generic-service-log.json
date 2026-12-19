@@ -1,0 +1,13 @@
+[
+  { "timestamp": "2026-12-19T10:00:00.100+09:00", "level": "info", "service": "order-api", "message": "server started" },
+  { "timestamp": "2026-12-19T10:00:02.400+09:00", "level": "info", "method": "GET", "url": "/api/orders/8821", "status": 200, "durationMs": 120 },
+  { "timestamp": "2026-12-19T10:00:03.000+09:00", "level": "info", "method": "POST", "url": "/api/checkout/session", "status": 410, "durationMs": 310, "responseBody": "{\"error\":\"QUOTE_EXPIRED\",\"message\":\"주문서가 만료되었습니다\"}" },
+  { "timestamp": "2026-12-19T10:00:03.200+09:00", "level": "warn", "service": "web-client", "message": "[checkout] 주문서 만료(410) — 자동 재발급 시도" },
+  { "timestamp": "2026-12-19T10:00:03.400+09:00", "level": "info", "method": "POST", "url": "/api/checkout/session", "status": 200, "durationMs": 280 },
+  { "timestamp": "2026-12-19T10:00:03.600+09:00", "level": "info", "method": "POST", "url": "/api/payments/confirm", "status": 409, "durationMs": 2600, "responseBody": "{\"error\":\"OUT_OF_STOCK\",\"message\":\"재고가 부족합니다\"}" },
+  { "timestamp": "2026-12-19T10:00:03.900+09:00", "level": "info", "method": "POST", "url": "/api/payments/confirm", "status": 504, "durationMs": 2900, "responseBody": "{\"error\":\"GATEWAY_TIMEOUT\"}" },
+  { "timestamp": "2026-12-19T10:00:04.100+09:00", "level": "error", "service": "web-client", "message": "Uncaught (in promise) TypeError: Cannot read properties of null (reading 'totalAmount')" },
+  { "timestamp": "2026-12-19T10:00:04.300+09:00", "level": "error", "service": "web-client", "message": "[checkout] 영수증 정보 없음: order=undefined" },
+  { "timestamp": "2026-12-19T10:00:06.000+09:00", "level": "info", "method": "POST", "url": "/api/cart/revalidate", "status": 200, "durationMs": 340 },
+  { "timestamp": "2026-12-19T10:00:06.200+09:00", "level": "error", "service": "order-api", "message": "unhandled rejection: inventory lock timeout" }
+]
