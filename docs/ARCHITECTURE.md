@@ -16,7 +16,7 @@
 
 **비목표**
 
-- 운영 트래픽 상시 수집 SaaS가 아니다. 서버에 세션을 저장하지 않으며(세션은 요청 처리 중에만 메모리에 존재), 인증·멀티테넌시 없이 1회성 진단 API만 둔다
+- 운영 트래픽 상시 수집 SaaS가 아니다. `/api/diagnose`는 받은 세션을 처리하고 바로 버린다. 데모용 수신 엔드포인트 `POST /api/sessions`만 최근 10건을 프로세스 메모리(인메모리)에 보관하며 영구 저장이 아니다(재시작·아일랜드 변경 시 소실). 인증·멀티테넌시 없이 1회성 진단·수신 API만 둔다
 - DOM 전체를 rrweb처럼 직렬화해 화면을 픽셀 단위로 재생하지 않는다. 대신 앱이 넘겨주는 **화면 상태 스냅샷(Diff)** 을 재생한다(트레이드오프 §8-2)
 - AI가 원인을 “창작”하는 것을 허용하지 않는다. 모든 주장은 세션 이벤트 ID 또는 규칙 엔진 findings를 참조한다
 
@@ -45,7 +45,7 @@
 ```
 
 - **공용 스키마·함수**: `src/lib/types.ts`(Zod), `src/lib/detector.ts`, `src/lib/fallback-diagnosis.ts` 는 클라이언트·서버·테스트가 같은 파일을 공유한다. 클라이언트가 `/api/diagnose`에 닿지 못하면(정적 호스팅·네트워크 오류) **브라우저에서 같은 폴백 조합기**를 돌려 결과가 끊기지 않는다(`diagnose-client.ts`).
-- **Cloudflare Pages**: `dist/` 정적 자산 + `functions/api/diagnose.ts`(POST) · `functions/api/status.ts`(GET). 로컬 `npm run dev`/`preview`는 `vite.config.ts` 미들웨어가 같은 핸들러를 호출한다.
+- **Cloudflare Pages**: `dist/` 정적 자산 + `functions/api/diagnose.ts`(POST) · `functions/api/status.ts`(GET) · `functions/api/sessions.ts`(POST 수신 / GET 목록, 인메모리). 로컬 `npm run dev`/`preview`는 `vite.config.ts` 미들웨어가 같은 핸들러(`src/server/diagnose-handler.ts`·`src/server/sessions-handler.ts`)를 호출한다. 정적 호스팅처럼 API가 없어도 브라우저 내 폴백이 돌아 진단이 끊기지 않는다.
 
 ## 3. 데이터 모델 (`src/lib/types.ts`)
 
@@ -99,7 +99,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
   - `'401'` — `status 401/403`
   - 신호가 발생하면 `cooldownMs`(기본 10,000ms) 안에서 한 번만 `buildSession()` 스냅샷을 복제해 `tags` 에 `'auto-capture'` 를 붙이고 `onCapture(session)` 을 호출한다. `endpoint` 가 있으면 `sendSession()` 이 **compact JSON**(`exportSessionJsonCompact`)을 전송한다. 64KB(`BEACON_MAX_BYTES`) 이하이면서 `background: true`(페이지 이탈·`flushOnHide`)일 때만 `navigator.sendBeacon` 을 쓰고, 초과하거나 `sendBeacon` 이 `false`/미지원(일부 WebView)이면 `fetch` POST(64KB 이하는 `keepalive: true`, 예외로 실패하면 keepalive 없이 재시도)로 보낸다. 전송에는 패치 전 원래 fetch 를 사용해 자동 전송 자체가 다시 수집·트리거되지 않게 한다.
   - **실패 보존**: 전송이 실패하면 `onSendError({ session, endpoint, reason })` 를 부르고 `localStorage` 보류 큐(`replaylens:pending-sessions:v1`, 최대 8건·512KB, `try/catch` 로 Private Mode/QuotaExceeded 방어)에 저장한다. 다음 `start()`, `online` 이벤트, `pagehide`/`visibilitychange(hidden)` 에서 자동 flush 한다(`flushOnHide: true` 면 현재 세션도 함께 전송).
-  - **수신 엔드포인트**: `functions/api/sessions.ts` 와 Vite dev/preview 미들웨어가 `POST /api/sessions`(스키마 검증 후 최근 10건 인메모리 보관, 201) 와 `GET /api/sessions`(최신순 목록)를 제공한다. 뷰어 라이브러리는 `sessions-client.ts` 로 이 목록을 불러와 ‘서버로 수신된 세션’에 표시한다(서버 재시작·아일랜드 변경 시 비워지는 인메모리 보관).
+  - **수신 엔드포인트**: `functions/api/sessions.ts` 와 Vite dev/preview 미들웨어가 `POST /api/sessions`(본문 2MB 제한 → 초과 시 413, `sessionExportSchema`·`sessionSchema`·`{session}` 래퍼 검증 후 최근 10건 인메모리 보관, 201) 와 `GET /api/sessions`(최신순 목록, `?limit=`으로 개수 제한)를 제공한다. 공용 로직은 `src/server/sessions-handler.ts`(`MAX_RECEIVED_SESSIONS = 10`, 초과 시 가장 오래된 항목 제거)에 있다. 뷰어 라이브러리는 `sessions-client.ts` 로 이 목록을 불러와 ‘서버로 수신된 세션’에 표시한다(서버 재시작·아일랜드 변경 시 비워지는 인메모리 보관이며, 프로덕션 영구 저장은 R2/D1 등이 필요 — §9).
 
 ### 4.2 프라이버시 — 수집 시점 마스킹 (`packages/replay-lens-sdk/src/masking.ts`)
 
@@ -120,6 +120,14 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - `mirrorConsole: false`: 샌드박스 앱이 의도적으로 호출하는 `console.error/warn` 은 세션에 기록하되 실제 브라우저 콘솔로는 출력하지 않는다(검증·시연 화면의 콘솔 오류 0건 유지). SDK 기본값은 `true`(원래대로 미러링).
 - 샌드박스에서 유발하는 `unhandledrejection` 은 `SandboxView`가 녹화 중에만 `event.preventDefault()` 로 브라우저 기본 로깅만 막는다. 리코더의 `window` 리스너는 이벤트를 그대로 수집한다.
 - `root` 옵션으로 클릭·입력 수집 범위를 미니 앱 컨테이너로 제한해, 바깥의 ‘녹화 중지’ 같은 조작이 세션에 섞이지 않게 했다.
+
+### 4.4 인앱 브라우저·WebView 다운로드 폴백 (`session-export.ts`, `src/lib/download.ts`, `src/lib/clipboard.ts`)
+
+카카오톡·인스타그램·네이버 인앱이나 iOS WKWebView·Android WebView에서는 `<a download>`가 무시되거나 Blob URL 다운로드가 막히는 경우가 많다. 그래서 파일 내보내기(세션 JSON·Markdown/JSON 리포트)는 같은 폴백 체인을 쓴다.
+
+- `isInAppBrowser(userAgent?)`가 UA로 인앱/웹뷰를 판별한다(카카오·인스타·네이버 인앱 토큰, Android `; wv)`·`Version/x` 패턴, iOS AppleWebKit에 `Safari/`가 없는 WKWebView).
+- SDK `downloadSessionJson()`/`downloadTextWithFallback()`과 뷰어 `src/lib/download.ts`의 `downloadTextFile()`은 같은 순서로 내려받는다. 일반 브라우저는 `<a download>` + Blob URL, 인앱/웹뷰는 ① `navigator.share({ files: [File] })`(사용자가 공유 시트를 닫은 `AbortError`는 `cancelled`로 종료) → ② Blob URL 새 탭(`window.open`) → ③ 클립보드(`navigator.clipboard.writeText`, 비HTTPS·권한 실패 시 숨은 textarea + `execCommand('copy')`) → ④ 실패면 `failed`. `downloadSessionJson()`은 결과를 `DownloadResult`(`download|share|new-tab|clipboard|cancelled|failed`)로 돌려준다.
+- 뷰어는 결과를 `downloadOutcomeMessage()`로 안내한다(공유 시트로 전달됨, 새 탭에서 열림, 클립보드에 복사됨, 저장 실패 시 기본 브라우저 안내). 앱 내 복사 버튼은 `clipboard.ts`의 `copyTextToClipboard()`가 Clipboard API → `execCommand` 순으로 시도하고, 자동 복사가 모두 막힌 WebView에서는 `showSelectableTextFallback()` 오버레이로 사용자가 직접 선택·복사할 텍스트를 보여 준다.
 
 ## 5. 결정론적 탐지기 (`src/lib/detector.ts`)
 
@@ -163,14 +171,14 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - 시스템 프롬프트(한국어)는 역할과 12개 원칙을 고정한다: 주어진 이벤트·findings 밖의 사실 금지, 존재하는 `eventId`만 참조, `csSummary`는 정확히 3줄의 비개발자 언어(401 → “로그인이 만료(401)”), headline 1문장, severity·confidence 기준, 재현 스텝 형식, 액션 우선순위·대상, 신호가 없으면 억지로 만들지 않기.
 - 사용자 프롬프트는 세션 메타·초기 화면·**규칙 엔진 findings 상위 24건**(요약 600자·근거 800자·관련 이벤트 12개로 절단, 나머지는 개수만 표기)·최근 최대 160개 이벤트를 압축해 담는다. 요청/응답 본문은 220~260자로 자르고, 초기 화면 `fields` 는 1,200자·`flags` 는 400자로 절단한다. 전체 프롬프트는 문자 예산 **50,000자(`MAX_PROMPT_CHARS`)** 안에서 최신 이벤트부터 채우고, 예산을 넘으면 앞부분 이벤트를 생략했다고 명시한다(큰 세션에서 1MB+ 폭주 방지).
 - 코드 컨텍스트(`scenario-playbooks.ts`) 판별은 **호스트 또는 명시 태그(`sandbox:…`)** 만 사용한다. 외부 세션의 제목·시나리오에 ‘장바구니’ 같은 일반 단어가 있어도 샌드박스 코드 패치가 붙지 않는다.
-- 사용자 프롬프트에는 **[관련 클라이언트/핸들러 코드 컨텍스트]** 섹션이 함께 들어간다. `src/lib/scenario-playbooks.ts` 가 세션의 호스트·앱 이름으로 시나리오를 판별해 사전 세션 5종·라이브 샌드박스 3종의 실제 핸들러/클라이언트 코드 스니펫을 넣는다(샌드박스 3종은 `src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드 그대로). 외부 로그처럼 시나리오가 없으면 이 섹션에 "제공된 코드 컨텍스트 없음"을 명시한다.
+- 사용자 프롬프트에는 **[관련 클라이언트/핸들러 코드 컨텍스트]** 섹션이 함께 들어간다. `src/lib/scenario-playbooks.ts` 가 세션의 네트워크 호스트(또는 `sandbox:` 명시 태그)로 시나리오를 판별해 사전 세션 5종·라이브 샌드박스 3종의 실제 핸들러/클라이언트 코드 스니펫을 넣는다(샌드박스 3종은 `src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드 그대로). 코드 컨텍스트는 24,000자로 절단하며, 외부 로그처럼 시나리오가 없으면 이 섹션에 "제공된 코드 컨텍스트 없음"을 명시한다.
 - 시스템 프롬프트 원칙 13~18은 실무 산출물 규칙을 고정한다: `fixPatch` 는 코드 컨텍스트가 있으면 그 파일·함수·변수를 그대로 사용한 Before/After TypeScript, `regressionTest` 는 관찰된 엔드포인트·상태코드로 재현되는 Vitest/Playwright 테스트 하나, `issueDraft` 는 110자 이내 제목·마크다운 본문·라벨 1~3개, `csReply` 는 고객에게 보낼 정중한 한국어(개발 용어·eventId·파일 경로 금지), `relatedEventIds` 는 실재 eventId만.
 - `generationConfig`: `responseMimeType: application/json`, `responseSchema`(DiagnosisCore 구조 + fixPatch·regressionTest·issueDraft·csReply), `temperature: 0.2`, `maxOutputTokens: 8192`, `thinkingConfig: { thinkingBudget: 0 }`. `fixPatch.diff` 는 모델에게 받지 않고 서버가 `before`/`after` 에서 `createUnifiedDiff()` 로 계산한다.
 
 ### 6.3 검증·보정·폴백 체인
 
 1. HTTP 오류(400/401/403/413/429/5xx) → 상태·Gemini 오류 메시지를 구분해 사유별 폴백(`gemini_http_<status>`): 400 은 API 키 오류 문구가 있을 때만 키 확인을 안내하고, 413 은 요청 크기 초과, 429 는 한도로 안내한다. 응답의 `finishReason` 이 `MAX_TOKENS` 면 잘린 JSON 을 스키마 불일치로 오인하지 않고 별도 사유 `gemini_max_tokens` 로 안내한다.
-2. 응답 JSON 파싱 실패·빈 응답·`thought:true` 파트 제외 후 텍스트 없음 → 폴백
+2. 응답 본문에 텍스트가 없는 경우: `promptFeedback.blockReason` 이 있으면 `gemini_blocked_<reason>`, `finishReason === 'MAX_TOKENS'` 면 `gemini_max_tokens`, 그 외에는 `gemini_empty_response` → 폴백. 텍스트는 있으나 JSON 추출 실패·`thought:true` 파트 제외 후 텍스트 없음·스키마 검증 실패에서도 `finishReason === 'MAX_TOKENS'` 면 잘린 응답을 다른 사유로 오인하지 않고 `gemini_max_tokens` 로 안내한다
 3. JSON 추출(코드펜스·앞뒤 설명이 섞여도 복구) → `parseDiagnosisCandidate`:
    - `csSummary`가 4줄 이상이면 **앞 3줄만** 사용, 빈 줄 제거
    - `fixPatch.filePath`·`before`·`after` 가 있으면 `createUnifiedDiff` 로 `diff` 를 계산해 채운다. `before` 와 `after` 가 같으면 diff 가 비어 스키마에서 탈락 → 폴백
@@ -245,7 +253,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 4. **라이브 샌드박스의 콘솔 미러링 off** — 시연 중 의도적 오류가 브라우저 콘솔을 오염시키지 않게 하면서 수집 경로는 그대로 검증한다. 기본 SDK 동작은 미러링 on.
 5. **업로드 로그 배열은 “최선 노력 변환”** — `timestamp`와 `level`(또는 `method+url`)이 없으면 무엇을 시점으로 삼을지 알 수 없어 명확한 오류를 반환한다. 클릭·스냅샷이 없는 로그는 네트워크·콘솔 규칙만 돌고, 상태 불일치는 신호가 없으면 생기지 않는다.
 6. **Zod + 폴백 체인** — Gemini 응답이 스키마를 어기면(예: CS 요약이 2줄) 억지로 채우지 않고 결정론적 폴백으로 간다. 사용자에게는 `warning`으로 이유를 보여 준다. 4줄 이상은 잘라 쓸 수 있는 초과 정보라 앞 3줄만 사용한다.
-7. **서버 상태 없음** — Pages Function은 들어온 세션을 처리해 바로 잊는다. 저장·계정·요금 문제가 없고, 세션 데이터가 서버에 남지 않는다. 대신 이력 관리·공유 링크는 범위 밖이다.
+7. **서버 상태 없음(데모 수신 목록은 예외)** — `/api/diagnose`는 들어온 세션을 처리해 바로 잊는다. 저장·계정·요금 문제가 없고 진단 데이터가 서버에 남지 않는다. 예외적으로 `POST /api/sessions`는 라이브 데모의 ‘서버로 수신된 세션’ 목록을 위해 최근 10건을 프로세스 메모리에만 두고(재시작 시 소실), 계정·영구 저장·이력 관리·공유 링크는 범위 밖이다.
 8. **테스트 전략** — SDK·탐지기·폴백·핸들러·임포트는 jsdom 단위 테스트(172개)로, 실제 브라우저 흐름(라이브 녹화→리플레이→진단, 자동 캡처, `/api/sessions` 수신 세션, 외부 로그 마스킹, 다운로드, 업로드, 모바일, 콘솔 오류 0건)은 Playwright 스크립트(71개 체크)로 검증한다. 라이브 샌드박스는 실제 시간 지연(0.3~2.9초)을 쓰므로 단위 테스트 대신 E2E에서 검증한다.
 9. **Node 22.14에서 jsdom `^29.1.1` 고정** — 현재 실행 환경 호환성 때문에 devDependency 버전을 고정했다.
 10. **수정 패치는 "제안"이고 적용은 사람이 한다** — 자동으로 코드를 고치지 않는다. Before/After 와 계산된 Unified Diff, 관련 이벤트, 결정론적 회귀 테스트를 함께 보여 주어 적용 전에 검토하게 한다. 시나리오 3종(Checkout·멀티탭 어드민·장바구니)의 Before 코드는 데모 재현을 위해 샌드박스에 일부러 남긴 버그 코드를 그대로 문맥으로 쓰고, 실제 수정 예시는 After 코드로 보여 준다.

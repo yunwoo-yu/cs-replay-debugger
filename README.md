@@ -7,8 +7,8 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![Zero-dependency SDK](https://img.shields.io/badge/SDK-zero--dependency-22c55e.svg)](packages/replay-lens-sdk)
-[![Tests](https://img.shields.io/badge/tests-121%20passing-brightgreen.svg)](#-로컬-실행--테스트)
-[![E2E](https://img.shields.io/badge/E2E-Playwright%2061%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
+[![Tests](https://img.shields.io/badge/tests-172%20passing-brightgreen.svg)](#-로컬-실행--테스트)
+[![E2E](https://img.shields.io/badge/E2E-Playwright%2071%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
 [![AI](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-8E75B2?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
 
 [⚡ 1분 Quickstart](#-1분-quickstart) · [📦 SDK](#-독립-sdk-replay-lens-sdk) · [🧠 핵심 기능](#-핵심-기능) · [🚀 Self-hosting](#-self-hosting) · [🧩 탐지 규칙 커스터마이징](#-탐지-규칙-커스터마이징) · [🤝 Contributing](CONTRIBUTING.md)
@@ -307,7 +307,7 @@ GEMINI_API_KEY=발급받은_키 npm run preview -- --host 0.0.0.0 --port 4173
 
 - `vite preview`는 `vite.config.ts`의 미들웨어로 Cloudflare Pages Functions(`functions/api/*`)와 같은 핸들러를 재사용하므로, 빌드 산출물과 `/api/diagnose`·`/api/status`·`/api/sessions`를 한 프로세스에서 확인할 수 있습니다.
 - 정적 호스팅(예: GitHub Pages)에는 `dist/`만 올릴 수 있지만, 이 경우 `/api/diagnose`가 없어 브라우저 내 결정론적 폴백 진단만 동작합니다(타임라인·규칙 엔진·리포트 내보내기는 정상).
-- 리버스 프록시 뒤에 둔다면 업로드 본문 제한 2MB(`src/server/diagnose-handler.ts` / `vite.config.ts`의 `MAX_BODY_BYTES`)를 함께 맞춰 주세요.
+- 리버스 프록시 뒤에 둔다면 업로드 본문 제한 2MB(`functions/api/diagnose.ts` · `functions/api/sessions.ts` · `vite.config.ts`의 `MAX_BODY_BYTES`)를 함께 맞춰 주세요.
 
 ---
 
@@ -369,7 +369,7 @@ packages/replay-lens-sdk/     독립 SDK 패키지 (Zero-dependency 순수 TypeS
     state-diff.ts             화면 스냅샷 Diff
     session-export.ts         exportSessionJson(Compact) / downloadSessionJson(인앱 폴백) / buildSessionExport
     types.ts                  외부 의존성 없는 공용 타입
-  tests/                      SDK 단위 테스트 (마스킹·리코더·내보내기·공개 API)
+  tests/                      SDK 단위 테스트 (마스킹·리코더·리코더 안정성·자동 캡처/보류 큐·내보내기·공개 API)
   README.md                   SDK 사용법
 functions/api/                Cloudflare Pages Functions (/api/diagnose, /api/status, /api/sessions)
 public/samples/               외부 로그 예시 JSON
@@ -392,11 +392,14 @@ src/
     state-diff.ts · format.ts · download.ts
   server/
     diagnose-handler.ts       Gemini 구조화 출력 + Zod 검증 + grounding + 폴백 체인
+    sessions-handler.ts       POST/GET /api/sessions 공용 핸들러 (최근 10건 인메모리)
   data/sessions.ts            사전 녹화 세션 5종
   sandbox/                    라이브 샌드박스: 가상 네트워크(transport)·미니 앱 3종·자동 재현 스크립트
   components/                 슬림 헤더·SDK 연동 모달·라이브러리·리플레이(화면 프리뷰/Diff/스크러버/이벤트/워터폴/진단)·샌드박스(자동 캡처 토글)
   state/use-replay-clock.ts   rAF 기반 리플레이 시계(배속·시크)
 docs/ARCHITECTURE.md          설계 의도·데이터 모델·탐지 휴리스틱·트레이드오프
+AGENTS.md                     AI 코딩 에이전트용 저장소 안내 (구조·불변식·명령·규칙)
+CLAUDE.md                     Claude Code 진입 안내 (AGENTS.md 참조·체크리스트·보류 과제)
 docs/ci-workflow.example.yml  GitHub Actions CI 예시 (저장소 권한상 .github/workflows 에는 미배치)
 Dockerfile · .dockerignore    Self-host 컨테이너 이미지
 LICENSE                       MIT License

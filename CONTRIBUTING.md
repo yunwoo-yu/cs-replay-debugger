@@ -51,6 +51,7 @@ python3 scripts/verify_playwright.py
 ```
 packages/replay-lens-sdk/   독립 SDK 패키지 (Zero-dependency 순수 TypeScript)
   src/recorder.ts           브라우저 리코더 (fetch/XHR/console/click/input/route/error/state)
+  src/auto-report.ts        자동 캡처 트리거·sendSession·localStorage 보류 큐
   src/masking.ts            민감정보 마스킹 (maskSensitiveValue)
   src/state-diff.ts         화면 스냅샷 Diff
   src/session-export.ts     세션 JSON 내보내기 (exportSessionJson / downloadSessionJson)
@@ -61,11 +62,16 @@ src/
   lib/types.ts              Zod 스키마 단일 소스 (SDK 타입과 컴파일 타임 일치 검사)
   lib/detector.ts           결정론적 패턴 탐지기 (탐지 규칙 추가 위치)
   lib/fallback-diagnosis.ts 키 없이 동작하는 폴백 진단 조합기
+  lib/fallback-workflow.ts  수정 패치·회귀 테스트·Issue·CS 회신 결정론적 생성기
+  lib/scenario-playbooks.ts 시나리오별 실제 코드 컨텍스트·수정 플레이북
+  lib/unified-diff.ts       Before/After → Unified Diff (LCS)
   lib/format.ts             규칙 라벨·색·표시 포맷
   components/               헤더(SDK 연동 모달 포함)·라이브러리·리플레이·샌드박스
   server/diagnose-handler.ts Gemini 구조화 출력 + 검증 + grounding + 폴백
-functions/api/              Cloudflare Pages Functions (/api/diagnose, /api/status)
+  server/sessions-handler.ts POST/GET /api/sessions 공용 핸들러 (최근 10건 인메모리)
+functions/api/              Cloudflare Pages Functions (/api/diagnose, /api/status, /api/sessions)
 scripts/verify_playwright.py  E2E 검증 + 스크린샷 촬영
+AGENTS.md · CLAUDE.md       AI 코딩 에이전트용 저장소 안내
 ```
 
 앱은 Vite/TypeScript 별칭 `@replay-lens/sdk`로 `packages/replay-lens-sdk/src/index.ts`를 직접 사용합니다. SDK는 React·Zod·앱 코드를 import하면 안 됩니다 (`packages/replay-lens-sdk/tests/index.test.ts`가 외부 import 0건을 검사).
