@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import App from './App.tsx';
 import { prerecordedSessions } from './data/sessions.ts';
+import { SDK_SNIPPET } from './lib/sdk-snippet.ts';
 
 const sampleLogText = readFileSync(resolve(__dirname, '../public/samples/generic-service-log.json'), 'utf8');
 
@@ -19,6 +20,39 @@ describe('ReplayLens App', () => {
     expect(screen.getByRole('button', { name: /외부 로그 예시 열기/ })).toBeInTheDocument();
     // 탐지 건수가 카드에 미리 계산되어 보인다 (세션1: 7건)
     expect(within(cards[0] as HTMLElement).getByText(/탐지 7건/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'SDK 연동' })).toBeInTheDocument();
+  });
+
+  it('SDK 연동 모달에서 3줄 연동 코드를 원클릭 복사하고 세션 JSON 업로드로 연결한다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(screen.getByRole('button', { name: 'SDK 연동' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('내 앱에 SDK 붙이기')).toBeInTheDocument();
+    expect(within(dialog).getByText(/start → stop → download JSON/)).toBeInTheDocument();
+
+    const snippet = screen.getByTestId('sdk-snippet').textContent ?? '';
+    expect(snippet).toContain('createSessionRecorder');
+    expect(snippet).toContain('recorder.start()');
+    expect(snippet).toContain('downloadSessionJson(recorder.stop())');
+
+    // 원클릭 복사 → 클립보드에 스니펫이 들어가고 버튼이 '복사됨'으로 바뀐다
+    await user.click(screen.getByTestId('sdk-copy-button'));
+    await expect(navigator.clipboard.readText()).resolves.toBe(SDK_SNIPPET);
+    expect(screen.getByTestId('sdk-copy-button')).toHaveTextContent('복사됨');
+
+    // 업로드 버튼 → 모달을 닫고 파일 선택 창을 연다
+    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
+    await user.click(screen.getByTestId('sdk-upload-button'));
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    // Escape 로 모달 닫기
+    await user.click(screen.getByRole('button', { name: 'SDK 연동' }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('세션을 열면 리플레이 워크스페이스와 결정론적 AI 진단이 표시되고, 마커 클릭으로 시점이 이동한다', async () => {

@@ -1,4 +1,4 @@
-import { IconLayers, IconRecord, IconUpload } from './icons.tsx';
+import { IconCode, IconLayers, IconRecord, IconUpload } from './icons.tsx';
 import type { DiagnoseStatus } from '../lib/types.ts';
 
 export type AppView = 'library' | 'replay' | 'sandbox';
@@ -8,12 +8,13 @@ interface HeaderProps {
   status: DiagnoseStatus | null;
   onNavigate: (view: 'library' | 'sandbox') => void;
   onUploadClick: () => void;
+  onSdkClick: () => void;
 }
 
-export function Header({ view, status, onNavigate, onUploadClick }: HeaderProps) {
+export function Header({ view, status, onNavigate, onUploadClick, onSdkClick }: HeaderProps) {
   const geminiOn = Boolean(status?.geminiConfigured);
   return (
-    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-2 border-b border-line bg-panel/90 px-2.5 backdrop-blur md:gap-3 md:px-5">
+    <header className="sticky top-0 z-30 flex h-14 shrink-0 items-center gap-1.5 border-b border-line bg-panel/90 px-2 backdrop-blur sm:gap-2 md:gap-3 md:px-5">
       <button
         type="button"
         onClick={() => onNavigate('library')}
@@ -33,13 +34,13 @@ export function Header({ view, status, onNavigate, onUploadClick }: HeaderProps)
         </span>
       </button>
 
-      <nav className="flex items-center gap-0.5 rounded-lg border border-line bg-canvas/60 p-1 md:ml-2 md:gap-1" aria-label="주요 화면">
+      <nav className="flex items-center gap-0.5 rounded-lg border border-line bg-canvas/60 p-0.5 md:ml-2 md:gap-1 md:p-1" aria-label="주요 화면">
         <button
           type="button"
           onClick={() => onNavigate('library')}
           aria-label="장애 세션 라이브러리"
           aria-current={view === 'library' ? 'page' : undefined}
-          className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-[12px] font-medium transition md:px-2.5 ${
+          className={`flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[12px] font-medium transition md:gap-1.5 md:px-2.5 ${
             view === 'library' ? 'bg-panel-3 text-ink shadow-sm' : 'text-muted hover:text-ink'
           }`}
         >
@@ -52,13 +53,13 @@ export function Header({ view, status, onNavigate, onUploadClick }: HeaderProps)
           onClick={() => onNavigate('sandbox')}
           aria-label="직접 장애 내보기"
           aria-current={view === 'sandbox' ? 'page' : undefined}
-          className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-2 py-1.5 text-[12px] font-medium transition md:px-2.5 ${
+          className={`flex items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[12px] font-medium transition md:gap-1.5 md:px-2.5 ${
             view === 'sandbox' ? 'bg-panel-3 text-ink shadow-sm' : 'text-muted hover:text-ink'
           }`}
         >
           <IconRecord size={11} className={view === 'sandbox' ? 'text-rose-400' : 'text-rose-400/80'} />
           <span className="hidden sm:inline">직접 장애 내보기</span>
-          <span className="sm:hidden">장애 녹화</span>
+          <span className="sm:hidden">녹화</span>
         </button>
       </nav>
 
@@ -69,7 +70,7 @@ export function Header({ view, status, onNavigate, onUploadClick }: HeaderProps)
         </span>
       )}
 
-      <div className="ml-auto flex items-center gap-2">
+      <div className="ml-auto flex items-center gap-1 sm:gap-2">
         <span
           className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium sm:flex ${
             geminiOn ? 'border-emerald-400/30 bg-emerald-400/10 text-emerald-300' : 'border-line-2 bg-panel-2 text-muted'
@@ -81,9 +82,20 @@ export function Header({ view, status, onNavigate, onUploadClick }: HeaderProps)
         </span>
         <button
           type="button"
+          onClick={onSdkClick}
+          aria-label="SDK 연동"
+          data-testid="sdk-integration-button"
+          title="내 앱에 브라우저 리코더 SDK 붙이기"
+          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-400/40 bg-sky-400/10 px-1.5 py-1.5 text-[12px] font-medium text-sky-200 transition hover:border-sky-300/60 hover:bg-sky-400/20 sm:px-2 md:px-2.5"
+        >
+          <IconCode size={14} />
+          <span className="hidden sm:inline">SDK 연동</span>
+        </button>
+        <button
+          type="button"
           onClick={onUploadClick}
           aria-label="JSON 업로드"
-          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-2 py-1.5 text-[12px] font-medium text-ink transition hover:border-accent/50 hover:bg-panel-3 md:px-2.5"
+          className="flex shrink-0 items-center gap-1.5 rounded-lg border border-line-2 bg-panel-2 px-1.5 py-1.5 text-[12px] font-medium text-ink transition hover:border-accent/50 hover:bg-panel-3 sm:px-2 md:px-2.5"
         >
           <IconUpload size={14} />
           <span className="hidden sm:inline">JSON 업로드</span>

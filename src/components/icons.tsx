@@ -126,3 +126,10 @@ export const IconTerminal = (p: IconProps) => (
     <path d="M12 15h5" />
   </Base>
 );
+export const IconCode = (p: IconProps) => (
+  <Base {...p}>
+    <path d="m8 7-5 5 5 5" />
+    <path d="m16 7 5 5-5 5" />
+    <path d="m13.5 4.5-3 15" />
+  </Base>
+);

@@ -4,11 +4,13 @@ import { Header, type AppView } from './components/Header.tsx';
 import { LibraryView } from './components/LibraryView.tsx';
 import { ReplayWorkspace } from './components/ReplayWorkspace.tsx';
 import { SandboxView } from './components/SandboxView.tsx';
+import { SdkModal } from './components/SdkModal.tsx';
 import { IconAlert, IconCheck, IconUpload } from './components/icons.tsx';
 import { prerecordedSessions } from './data/sessions.ts';
 import { fetchDiagnoseStatus, requestDiagnosis } from './lib/diagnose-client.ts';
 import { detectFindings } from './lib/detector.ts';
-import { buildDiagnosisExport, buildMarkdownReport, buildSessionExport } from './lib/diagnosis-format.ts';
+import { exportSessionJson } from '@replay-lens/sdk';
+import { buildDiagnosisExport, buildMarkdownReport } from './lib/diagnosis-format.ts';
 import { downloadTextFile, slugifyForFilename } from './lib/download.ts';
 import { importSessionFromJson } from './lib/log-import.ts';
 import type { DiagnoseStatus, Session } from './lib/types.ts';
@@ -30,6 +32,7 @@ export default function App() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const [dragging, setDragging] = useState(false);
   const [loadingSample, setLoadingSample] = useState(false);
+  const [sdkOpen, setSdkOpen] = useState(false);
 
   const diagnosisToken = useRef(0);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -193,8 +196,11 @@ export default function App() {
 
   const exportSession = () => {
     if (!activeSession) return;
-    const exported = buildSessionExport(activeSession, new Date().toISOString());
-    downloadTextFile(`replaylens-session-${slugifyForFilename(activeSession.appName)}.json`, JSON.stringify(exported, null, 2), 'application/json;charset=utf-8');
+    downloadTextFile(
+      `replaylens-session-${slugifyForFilename(activeSession.appName)}.json`,
+      exportSessionJson(activeSession, new Date().toISOString()),
+      'application/json;charset=utf-8',
+    );
   };
 
   return (
@@ -204,6 +210,16 @@ export default function App() {
         status={apiStatus}
         onNavigate={(next) => setView(next)}
         onUploadClick={() => fileInputRef.current?.click()}
+        onSdkClick={() => setSdkOpen(true)}
+      />
+
+      <SdkModal
+        open={sdkOpen}
+        onClose={() => setSdkOpen(false)}
+        onUploadClick={() => {
+          setSdkOpen(false);
+          fileInputRef.current?.click();
+        }}
       />
 
       <main className="relative min-h-0 flex-1">

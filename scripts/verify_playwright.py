@@ -8,11 +8,13 @@ ReplayLens 브라우저 E2E 검증 + 스크린샷 촬영 스크립트.
 
 검증 항목:
   1) 라이브러리에 사전 녹화 세션 5종 표시
-  2) 세션 열기 → 리플레이 워크스페이스 + 결정론적 AI 진단 + 마커 점프
-  3) 라이브 샌드박스 3종(고향사랑기부·멀티탭 어드민·장바구니): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
-  4) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단
-  5) 리포트 Markdown/JSON 내보내기(다운로드) 동작
-  6) 전 과정에서 브라우저 콘솔 에러 0건 · pageerror 0건
+  2) 헤더 'SDK 연동' 모달 열림 → 3줄 연동 코드 원클릭 복사 → 닫기
+  3) 세션 열기 → 리플레이 워크스페이스 + 결정론적 AI 진단 + 마커 점프
+  4) 라이브 샌드박스 3종(고향사랑기부·멀티탭 어드민·장바구니): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
+  5) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단
+  6) SDK 모달의 '세션 JSON 업로드' 버튼 → 파일 선택 → 리플레이·진단 연결
+  7) 리포트 Markdown/JSON 내보내기(다운로드) 동작
+  8) 전 과정에서 브라우저 콘솔 에러 0건 · pageerror 0건
 """
 import json
 import os
@@ -82,7 +84,13 @@ def dismiss_notice(page):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1, locale="ko-KR", accept_downloads=True)
+    ctx = browser.new_context(
+        viewport={"width": 1440, "height": 900},
+        device_scale_factor=1,
+        locale="ko-KR",
+        accept_downloads=True,
+        permissions=["clipboard-read", "clipboard-write"],
+    )
     page = ctx.new_page()
     page.on("console", lambda m: console_errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
     page.on("pageerror", lambda e: page_errors.append(f"pageerror: {e}"))
@@ -93,7 +101,37 @@ with sync_playwright() as p:
     cards = page.locator("button[aria-label^='세션 열기']")
     check("라이브러리: 사전 녹화 세션 5종 카드", cards.count() == 5, f"cards={cards.count()}")
     check("헤더 모드 배지 표시", page.get_by_text(re.compile("결정론적 진단 모드|Gemini 연결됨")).count() > 0)
+    check("헤더에 SDK 연동 버튼 표시", page.locator("[data-testid='sdk-integration-button']").count() == 1)
     page.screenshot(path=os.path.join(OUT, "01-library.png"))
+
+    # 1-2) SDK 연동 모달: 열림 → 3줄 코드 확인 → 원클릭 복사 → 닫기 ----------
+    page.locator("[data-testid='sdk-integration-button']").click()
+    page.wait_for_selector("[data-testid='sdk-modal']", timeout=4000)
+    sdk_snippet_text = page.locator("[data-testid='sdk-snippet']").inner_text()
+    check(
+        "SDK 연동 모달 열림 + 3줄 연동 코드 표시",
+        page.get_by_text("내 앱에 SDK 붙이기").count() >= 1
+        and "createSessionRecorder" in sdk_snippet_text
+        and "recorder.start()" in sdk_snippet_text
+        and "downloadSessionJson(recorder.stop())" in sdk_snippet_text,
+    )
+    check("SDK 모달에 세션 JSON 업로드 버튼 연결", page.locator("[data-testid='sdk-upload-button']").count() == 1)
+    page.screenshot(path=os.path.join(OUT, "09-sdk-modal.png"))
+    copy_button = page.locator("[data-testid='sdk-copy-button']")
+    copy_button.click()
+    page.wait_for_timeout(200)
+    copy_label = copy_button.inner_text()
+    clipboard_text = page.evaluate(
+        "async () => { try { return await navigator.clipboard.readText(); } catch (e) { return ''; } }"
+    )
+    check(
+        "SDK 연동 코드 원클릭 복사",
+        "복사됨" in copy_label and "createSessionRecorder" in clipboard_text and "downloadSessionJson" in clipboard_text,
+        f"label={copy_label.strip()!r} clipboard_len={len(clipboard_text)}",
+    )
+    page.locator("[data-testid='sdk-modal-close']").click()
+    page.wait_for_timeout(150)
+    check("SDK 모달 닫기", page.locator("[data-testid='sdk-modal']").count() == 0)
 
     # 2) 사전 녹화 세션 1 리플레이 -------------------------------------------
     cards.first.click()
@@ -215,6 +253,24 @@ with sync_playwright() as p:
     check("외부 로그에서도 규칙 엔진 마커 생성", len(upload_markers) >= 4, f"markers={len(upload_markers)}")
     dismiss_notice(page)
 
+    # 6-2) SDK 모달의 '세션 JSON 업로드' 버튼 → 파일 선택 창 → 리플레이·진단 연결 --
+    page.get_by_role("button", name="장애 세션 라이브러리").click()
+    page.wait_for_timeout(250)
+    page.locator("[data-testid='sdk-integration-button']").click()
+    page.wait_for_selector("[data-testid='sdk-modal']", timeout=4000)
+    with page.expect_file_chooser() as chooser_info:
+        page.locator("[data-testid='sdk-upload-button']").click()
+    chooser_info.value.set_files(SAMPLE_LOG)
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+    check(
+        "SDK 모달 업로드 버튼 → 세션 JSON 선택 → 리플레이·진단 연결",
+        "generic-service-log.json" in page.locator("[data-testid='session-title']").inner_text()
+        and page.locator("[data-testid='sdk-modal']").count() == 0,
+        page.locator("[data-testid='session-title']").inner_text(),
+    )
+    dismiss_notice(page)
+
     # 7) 모바일 레이아웃 -----------------------------------------------------
     mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, locale="ko-KR")
     mpage = mctx.new_page()
@@ -222,6 +278,7 @@ with sync_playwright() as p:
     mpage.on("pageerror", lambda e: page_errors.append(f"[mobile] pageerror: {e}"))
     mpage.goto(BASE, wait_until="networkidle")
     mpage.wait_for_timeout(400)
+    check("모바일에서도 SDK 연동 버튼 표시", mpage.locator("[data-testid='sdk-integration-button']").count() == 1)
     mpage.screenshot(path=os.path.join(OUT, "07-mobile-library.png"))
     mpage.locator("button[aria-label^='세션 열기']").first.click()
     mpage.wait_for_selector("[data-testid='diagnosis-content']", timeout=10000)
