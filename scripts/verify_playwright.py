@@ -10,10 +10,13 @@ ReplayLens 브라우저 E2E 검증 + 스크린샷 촬영 스크립트.
   1) 라이브러리에 사전 녹화 세션 5종 표시
   2) 헤더 'SDK 연동' 모달 열림 → 3줄 연동 코드 원클릭 복사 → 닫기
   3) 세션 열기 → 리플레이 워크스페이스 + 결정론적 AI 진단 + 마커 점프
+  3-2) AI 진단 탭(요약·원인 | 패치·테스트 | 이슈·CS 회신): 수정 패치 Diff·회귀 테스트·원클릭 복사 ·
+       GitHub Issue 초안 복사/대상 저장소 URL 입력/새 창 링크(issues/new?title=...&body=...) · CS 회신 문안 복사
   4) 라이브 샌드박스 3종(고향사랑기부·멀티탭 어드민·장바구니): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
+     + 라이브 세션도 실제 샌드박스 핸들러 코드 기준 패치·테스트 생성
   5) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단
   6) SDK 모달의 '세션 JSON 업로드' 버튼 → 파일 선택 → 리플레이·진단 연결
-  7) 리포트 Markdown/JSON 내보내기(다운로드) 동작
+  7) 리포트 Markdown/JSON 내보내기(다운로드) 동작 — 수정 패치·회귀 테스트·이슈 초안·CS 문안 포함
   8) 전 과정에서 브라우저 콘솔 에러 0건 · pageerror 0건
 """
 import json
@@ -146,6 +149,102 @@ with sync_playwright() as p:
     check("CS 3줄 요약 카드", page.get_by_text("CS·운영팀용 3줄 요약").count() == 1)
     page.screenshot(path=os.path.join(OUT, "02-replay-workspace.png"))
 
+    # 2-2) AI 진단 실무 산출물 탭 — 패치·테스트 복사, 이슈/CS 초안·GitHub Issue 링크 -------
+    read_clipboard = "async () => { try { return await navigator.clipboard.readText(); } catch (e) { return ''; } }"
+    check(
+        "진단 패널 탭 3종 표시",
+        all(page.locator(f"[data-testid='tab-{t}']").count() == 1 for t in ["summary", "patch", "issue"]),
+    )
+    page.locator("[data-testid='tab-patch']").click()
+    page.wait_for_selector("[data-testid='fix-patch-code']", timeout=4000)
+    patch_text = page.locator("[data-testid='fix-patch-code']").inner_text()
+    check(
+        "패치·테스트 탭: 실제 샌드박스 핸들러 기준 Unified Diff",
+        "--- a/src/sandbox/SandboxRuntime.tsx" in patch_text
+        and "+export async function confirmDonationAfterReturn(" in patch_text
+        and "src/sandbox/SandboxRuntime.tsx" in page.locator("[data-testid='fix-patch-file']").inner_text(),
+    )
+    test_text = page.locator("[data-testid='regression-test-code']").inner_text()
+    check(
+        "회귀 테스트 탭: Vitest 스니펫",
+        "describe(" in test_text and "expect(" in test_text and "confirmDonationAfterReturn" in test_text,
+    )
+    page.locator("[data-testid='copy-fix-patch']").click()
+    page.wait_for_timeout(220)
+    fix_clip = page.evaluate(read_clipboard)
+    check(
+        "수정 패치 원클릭 복사",
+        "복사됨" in page.locator("[data-testid='copy-fix-patch']").inner_text()
+        and "--- a/src/sandbox/SandboxRuntime.tsx" in fix_clip
+        and "+export async function confirmDonationAfterReturn(" in fix_clip,
+        f"clipboard_len={len(fix_clip)}",
+    )
+    page.locator("[data-testid='copy-regression-test']").click()
+    page.wait_for_timeout(220)
+    test_clip = page.evaluate(read_clipboard)
+    check(
+        "회귀 테스트 원클릭 복사",
+        "복사됨" in page.locator("[data-testid='copy-regression-test']").inner_text()
+        and "from 'vitest'" in test_clip
+        and "describe(" in test_clip,
+        f"clipboard_len={len(test_clip)}",
+    )
+    page.locator("[data-testid='tab-panel-patch']").evaluate(
+        "el => { const scroller = el.closest('.scroll-thin'); if (scroller) scroller.scrollTop = 0; }"
+    )
+    page.wait_for_timeout(150)
+    page.screenshot(path=os.path.join(OUT, "10-patch-test-tab.png"))
+
+    page.locator("[data-testid='tab-issue']").click()
+    page.wait_for_selector("[data-testid='issue-title-input']", timeout=4000)
+    issue_title = page.locator("[data-testid='issue-title-input']").input_value()
+    issue_href = page.locator("[data-testid='open-github-issue']").get_attribute("href") or ""
+    check(
+        "이슈 초안 + GitHub Issue 새 창 링크(issues/new?title&body&labels)",
+        issue_title.startswith("[결제·납부]")
+        and "/issues/new?title=" in issue_href
+        and "body=" in issue_href
+        and "labels=" in issue_href
+        and page.locator("[data-testid='open-github-issue']").get_attribute("target") == "_blank",
+        issue_href[:80],
+    )
+    repo_input = page.locator("[data-testid='issue-repo-input']")
+    repo_input.fill("https://github.com/acme/web-app")
+    page.wait_for_timeout(160)
+    issue_href2 = page.locator("[data-testid='open-github-issue']").get_attribute("href") or ""
+    check("외부 저장소 URL 입력 시 이슈 링크 갱신", issue_href2.startswith("https://github.com/acme/web-app/issues/new?"), issue_href2[:70])
+    repo_input.fill("https://github.com/yunwoo-yu/cs-replay-debugger")
+    page.wait_for_timeout(120)
+    page.locator("[data-testid='copy-issue-draft']").click()
+    page.wait_for_timeout(220)
+    issue_clip = page.evaluate(read_clipboard)
+    check(
+        "이슈 초안 원클릭 복사",
+        "복사됨" in page.locator("[data-testid='copy-issue-draft']").inner_text()
+        and "[결제·납부]" in issue_clip
+        and "## 요약" in issue_clip,
+        f"clipboard_len={len(issue_clip)}",
+    )
+    page.locator("[data-testid='copy-cs-reply']").click()
+    page.wait_for_timeout(220)
+    cs_clip = page.evaluate(read_clipboard)
+    check(
+        "CS 회신 문안 원클릭 복사",
+        "복사됨" in page.locator("[data-testid='copy-cs-reply']").inner_text()
+        and "안녕하세요, 고객님." in cs_clip
+        and "감사합니다." in cs_clip,
+        f"clipboard_len={len(cs_clip)}",
+    )
+    cs_body = page.locator("[data-testid='cs-reply-body']").inner_text()
+    check("CS 회신 문안에 내부 이벤트 ID·파일 경로·API 경로 없음", "ev-" not in cs_body and "src/" not in cs_body and "/api/" not in cs_body and "POST " not in cs_body and "fatal" not in cs_body)
+    page.locator("[data-testid='tab-panel-issue']").evaluate(
+        "el => { const scroller = el.closest('.scroll-thin'); if (scroller) scroller.scrollTop = 0; }"
+    )
+    page.wait_for_timeout(150)
+    page.screenshot(path=os.path.join(OUT, "11-issue-cs-tab.png"))
+    page.locator("[data-testid='tab-summary']").click()
+    page.wait_for_selector("[data-testid='diagnosis-headline']", timeout=4000)
+
     # 첫 마커(401) 클릭 → 타임라인 이동 + 이벤트 상세
     page.locator("button[aria-label^='마커: ']").first.click()
     page.wait_for_timeout(450)
@@ -194,17 +293,55 @@ with sync_playwright() as p:
     page.wait_for_timeout(250)
     page.screenshot(path=os.path.join(OUT, "06-live-replay-diagnosis.png"))
 
+    # 라이브 샌드박스 세션도 실제 핸들러 코드 기준 패치·회귀 테스트를 생성한다
+    page.locator("[data-testid='tab-patch']").click()
+    page.wait_for_selector("[data-testid='fix-patch-code']", timeout=4000)
+    live_patch_text = page.locator("[data-testid='fix-patch-code']").inner_text()
+    live_test_text = page.locator("[data-testid='regression-test-code']").inner_text()
+    check(
+        "라이브 세션: 실제 샌드박스 핸들러 기준 패치·테스트 생성",
+        "confirmDonationAfterReturn" in live_patch_text and "confirmDonationAfterReturn" in live_test_text,
+    )
+    page.locator("[data-testid='tab-summary']").click()
+    page.wait_for_selector("[data-testid='diagnosis-headline']", timeout=4000)
+
     # 리포트/세션 내보내기 (다운로드)
     with page.expect_download() as dl_md:
         page.get_by_role("button", name="Markdown 리포트 내보내기").click()
     md_path = dl_md.value.path()
     md_text = open(md_path, encoding="utf-8").read() if md_path else ""
     check("Markdown 리포트 다운로드", md_text.startswith("# 장애 진단 리포트"), dl_md.value.suggested_filename)
+    check(
+        "Markdown 리포트에 수정 패치·회귀 테스트·이슈·CS 초안 포함",
+        all(
+            section in md_text
+            for section in [
+                "## 수정 패치 제안",
+                "### Unified Diff",
+                "### Before",
+                "### After",
+                "## 회귀 테스트 초안",
+                "## GitHub Issue 초안",
+                "## CS 고객 안내 문안",
+            ]
+        )
+        and "--- a/src/sandbox/SandboxRuntime.tsx" in md_text
+        and "from 'vitest'" in md_text,
+    )
     with page.expect_download() as dl_json:
         page.get_by_role("button", name="JSON 리포트 내보내기").click()
     json_path = dl_json.value.path()
     json_payload = json.loads(open(json_path, encoding="utf-8").read()) if json_path else {}
     check("JSON 리포트 다운로드 + 스키마", json_payload.get("format") == "cs-replay-diagnosis" and json_payload.get("session", {}).get("id", "").startswith("live-"), dl_json.value.suggested_filename)
+    live_diag = json_payload.get("diagnosis", {}) or {}
+    check(
+        "JSON 리포트에 fixPatch·regressionTest·issueDraft·csReply 포함",
+        bool((live_diag.get("fixPatch") or {}).get("diff"))
+        and bool((live_diag.get("fixPatch") or {}).get("before"))
+        and bool((live_diag.get("regressionTest") or {}).get("code"))
+        and bool((live_diag.get("issueDraft") or {}).get("body"))
+        and bool((live_diag.get("csReply") or {}).get("body")),
+    )
 
     # 4) 라이브 샌드박스 — 멀티탭 어드민 ------------------------------------
     page.get_by_role("button", name="직접 장애 내보기").click()

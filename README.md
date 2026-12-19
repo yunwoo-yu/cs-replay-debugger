@@ -2,13 +2,13 @@
 
 # ReplayLens
 
-**AI 장애·CS 리플레이 진단기** — “결제 버튼 눌렀는데 안 돼요” 그 순간의 **화면 · 네트워크 · 상태 Diff**를 타임라인으로 되감고, 규칙 엔진 + AI로 **CS·운영팀용 3줄 요약**과 **개발자용 재현 스텝·권장 액션**을 뽑아 주는 브라우저 세션 리플레이 진단기
+**AI 장애·CS 리플레이 진단기** — “결제 버튼 눌렀는데 안 돼요” 그 순간의 **화면 · 네트워크 · 상태 Diff**를 타임라인으로 되감고, 규칙 엔진 + AI로 **CS·운영팀용 3줄 요약**, **개발자용 재현 스텝·권장 액션**은 물론 **수정 패치 · 회귀 테스트 · GitHub Issue · CS 회신 초안**까지 만들어 주는 실무 AI 디버깅 워크플로우
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![TypeScript](https://img.shields.io/badge/TypeScript-7.1-3178C6?logo=typescript&logoColor=white)](tsconfig.json)
 [![Zero-dependency SDK](https://img.shields.io/badge/SDK-zero--dependency-22c55e.svg)](packages/replay-lens-sdk)
-[![Tests](https://img.shields.io/badge/tests-80%20passing-brightgreen.svg)](#-로컬-실행--테스트)
-[![E2E](https://img.shields.io/badge/E2E-Playwright%2043%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
+[![Tests](https://img.shields.io/badge/tests-115%20passing-brightgreen.svg)](#-로컬-실행--테스트)
+[![E2E](https://img.shields.io/badge/E2E-Playwright%2056%20checks-45ba4b?logo=playwright&logoColor=white)](scripts/verify_playwright.py)
 [![AI](https://img.shields.io/badge/AI-Gemini%202.5%20Flash-8E75B2?logo=googlegemini&logoColor=white)](https://aistudio.google.com/apikey)
 
 [⚡ 1분 Quickstart](#-1분-quickstart) · [📦 SDK](#-독립-sdk-replay-lens-sdk) · [🧠 핵심 기능](#-핵심-기능) · [🚀 Self-hosting](#-self-hosting) · [🧩 탐지 규칙 커스터마이징](#-탐지-규칙-커스터마이징) · [🤝 Contributing](CONTRIBUTING.md)
@@ -17,7 +17,7 @@
 
 ---
 
-웹앱에 가벼운 **브라우저 리코더 SDK**를 붙여 클릭·입력(민감정보 자동 마스킹)·API 요청/응답·콘솔 오류·화면 상태 Diff를 기록하고, **결정론적 규칙 엔진**이 401/5xx·중복 요청·지연·상태 불일치·Unhandled Error를 먼저 확정한 뒤, **Gemini 2.5 Flash(무료 티어) 구조화 출력**이 비개발자 말로 원인을 풀어 줍니다. API 키가 없어도 규칙 엔진 기반 **결정론적 폴백 진단**으로 모든 기능이 오류 없이 동작합니다.
+웹앱에 가벼운 **브라우저 리코더 SDK**를 붙여 클릭·입력(민감정보 자동 마스킹)·API 요청/응답·콘솔 오류·화면 상태 Diff를 기록하고, **결정론적 규칙 엔진**이 401/5xx·중복 요청·지연·상태 불일치·Unhandled Error를 먼저 확정한 뒤, **Gemini 2.5 Flash(무료 티어) 구조화 출력**이 비개발자 말로 원인을 풀어 주고 **수정 패치·회귀 테스트·GitHub Issue 초안·CS 회신 문안**까지 제안합니다. API 키가 없어도 규칙 엔진과 시나리오별 실제 코드 컨텍스트 기반의 **결정론적 폴백**으로 모든 기능이 오류 없이 동작합니다.
 
 - **독립 SDK 패키지 제공**: [`packages/replay-lens-sdk`](packages/replay-lens-sdk) — React·프레임워크 의존성 0개인 순수 TypeScript 모듈 (ESM + `.d.ts`)
 - **로그인 없이 바로 체험**: 사전 녹화된 실무 장애 세션 5종 + 앱 안의 **라이브 샌드박스**(‘직접 장애 내보기’) 3종
@@ -41,6 +41,10 @@
 | 헤더 ‘SDK 연동’ 모달 — 3줄 연동 코드 원클릭 복사 | 모바일 라이브러리 · 리플레이 |
 | --- | --- |
 | ![SDK 연동 모달](docs/screenshots/09-sdk-modal.png) | ![모바일 라이브러리](docs/screenshots/07-mobile-library.png) · ![모바일 리플레이](docs/screenshots/08-mobile-replay.png) |
+
+| AI 진단 ‘패치·테스트’ 탭 — 실제 핸들러 기준 Unified Diff · 회귀 테스트 | AI 진단 ‘이슈·CS 회신’ 탭 — GitHub Issue 초안 · CS 안내 문안 |
+| --- | --- |
+| ![수정 패치·회귀 테스트 탭](docs/screenshots/10-patch-test-tab.png) | ![이슈·CS 회신 탭](docs/screenshots/11-issue-cs-tab.png) |
 
 > 모든 업체명·계정·주문번호는 허구이며, 비밀번호·토큰·전화번호 등 민감값은 리코더 단계에서 `[REDACTED]`로 마스킹되어 저장됩니다.
 
@@ -156,16 +160,35 @@ recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read proper
    | `unhandled_error` | uncaught error / unhandledrejection (및 콘솔 `Uncaught`/`Unhandled`) | error critical / 콘솔 warning |
 
    같은 세션은 몇 번을 넣어도 같은 결과를 내며, 클라이언트(타임라인 마커)와 서버(진단 프롬프트)가 **같은 함수**를 사용합니다.
-7. **AI 진단 (`src/server/diagnose-handler.ts`)**
+7. **AI 진단 → 실무 산출물 (`src/server/diagnose-handler.ts`, `src/lib/fallback-workflow.ts`)**
    - Gemini 2.5 Flash 무료 티어 + 구조화 출력(`responseSchema`) — 키는 `/api/*` 서버(Pages Function / Vite dev·preview 미들웨어)에서만 쓰고 브라우저로 내려보내지 않음
    - 출력은 Zod로 검증: ① **CS·운영팀용 정확히 3줄 쉬운 요약** ② **개발자용 재현 스텝·추정 원인(가능성·근거)** ③ **P0/P1/P2 권장 대응(대상: 개발/CS/기획·모니터링)** ④ 타임라인 하이라이트
-   - 모델이 없는 `eventId`를 지어내면 세션에 존재하는 이벤트만 남기도록 **grounding** 후처리
-   - 키 미설정·429·타임아웃·JSON/스키마 불일치(예: 요약이 2줄) 시 **결정론적 폴백 진단**으로 자동 전환(+사유 문구 표시)
+   - **수정 패치 제안(`fixPatch`)**: 문제 흐름을 재현하는 Before 코드와 고친 After TypeScript 코드 + 수정 이유. Unified Diff는 서버가 Before/After에서 결정론적으로 계산
+   - **회귀 테스트 초안(`regressionTest`)**: 이 장애의 재발을 막는 Vitest/Playwright 테스트 스니펫(파일 경로·요약·관련 이벤트 포함)
+   - **GitHub Issue 초안(`issueDraft`)**: 제목·라벨·마크다운 본문(요약·고객 제보·재현 절차·규칙 엔진 근거·기대/실제·수정 방향·환경)과 **CS 고객 안내 문안(`csReply`)**
+   - **실제 코드 컨텍스트**: 사전 세션 5종·라이브 샌드박스 3종의 장애와 연결된 실제 핸들러/클라이언트 코드 스니펫(`src/lib/scenario-playbooks.ts` — 샌드박스 3종은 `src/sandbox/SandboxRuntime.tsx` 원본 핸들러)을 프롬프트에 함께 넣어 일반론이 아닌 실제 코드 기준 패치를 제안
+   - 모델이 없는 `eventId`를 지어내면 `timelineHighlights`·`suspectedCauses`·`fixPatch`·`regressionTest`의 관련 이벤트에서 세션에 존재하는 ID만 남기도록 **grounding** 후처리
+   - 키 미설정·429·타임아웃·JSON/스키마 불일치(예: 요약이 2줄, 산출물 누락) 시 **결정론적 폴백**으로 자동 전환 — 수정 패치·회귀 테스트·이슈·CS 문안까지 빠짐없이 같은 품질로 채움(+사유 문구 표시)
 8. **고밀도 DevTools 스타일 리플레이 UI**
    - 타임라인 스크러버(재생/일시정지·1x/2x/4x·처음으로·이전/다음 장애 마커·Space/←/→ 단축키)
    - 당시 화면 상태 프리뷰(브라우저 크롬 + 필드 하이라이트 + 토스트/배너) · 상태 Diff(이전→이후) · 이벤트 타임라인(선택 시 요청/응답 본문·스택·스냅샷 상세) · 네트워크 워터폴(상태별 색·플레이헤드)
    - 겹치는 마커는 레인으로 내려 클릭 가능, 실시간으로 연동
-9. **리포트 내보내기**: 진단 리포트 Markdown / JSON, 세션 JSON(다시 업로드해 열 수 있음)
+   - **AI 진단 패널 탭**: `요약·원인` | `패치·테스트` | `이슈·CS 회신`
+     - 패치·테스트: 색상 구분 Unified Diff, Before/After 원본 코드, **Diff 복사 · After 코드 복사 · 테스트 코드 복사** 원클릭 버튼, 관련 이벤트 클릭 점프
+     - 이슈·CS 회신: 제목·본문 편집 가능한 GitHub Issue 초안 + **초안 복사** + **GitHub Issue 새 창으로 열기**(`issues/new?title=…&body=…&labels=…` URL 생성, 대상 저장소 URL 입력으로 외부 저장소도 지정) + CS 회신 문안 원클릭 복사
+9. **리포트 내보내기**: 진단 리포트 Markdown / JSON에 수정 패치·회귀 테스트·이슈 초안·CS 문안 포함, 세션 JSON(다시 업로드해 열 수 있음)
+
+---
+
+## 🛠️ AI 디버깅 워크플로우 — 진단에서 패치·테스트·이슈·CS까지
+
+1. **요약·원인** — 규칙 엔진 findings와 타임라인 하이라이트, CS 3줄 요약, 근본 원인·재현 스텝·권장 액션
+2. **패치·테스트** — 실제 핸들러 코드를 기준으로 Before/After와 Unified Diff, 재발 방지 Vitest/Playwright 회귀 테스트 초안을 만들고 원클릭으로 복사
+3. **이슈·CS 회신** — 마크다운 GitHub Issue 초안(제목·라벨·본문)을 복사하거나 `issues/new?title=…&body=…&labels=…` 링크로 새 창에서 바로 열고, 고객에게 보낼 CS 안내 문안은 그대로 복사
+
+- 시나리오가 판별되는 세션(사전 세션 5종·라이브 샌드박스 3종)은 해당 장애의 실제 핸들러/클라이언트 코드 스니펫(`src/lib/scenario-playbooks.ts`)을 AI 프롬프트와 결정론적 폴백에 함께 사용합니다.
+- 외부 로그·임의 세션은 근본 원인 규칙별 템플릿에 실제 엔드포인트·상태코드를 채워 같은 산출물을 만듭니다. 규칙 엔진이 신호를 찾지 못하면 억지 패치 대신 계측 보강을 제안합니다.
+- Gemini 호출이 실패하거나 스키마가 맞지 않아도 모든 산출물이 결정론적 폴백으로 채워집니다.
 
 ---
 
@@ -187,7 +210,7 @@ recorder.recordError({ kind: 'uncaught', message: 'TypeError: Cannot read proper
 npm install
 npm run dev        # http://127.0.0.1:5173 — 라이브러리 5종이 바로 열림
 npm run typecheck  # tsc --noEmit (앱·functions·SDK 패키지)
-npm test           # Vitest 80개 (SDK 마스킹·리코더·내보내기·탐지 7규칙·폴백 진단·Gemini 핸들러·로그 임포트·화면 흐름)
+npm test           # Vitest 115개 (SDK 마스킹·리코더·내보내기·탐지 7규칙·폴백 진단·실무 산출물·시나리오 플레이북·Unified Diff·Gemini 핸들러·로그 임포트·화면 흐름)
 npm run build      # typecheck → SDK 패키지 빌드(dist) → vite build(app dist/)
 ```
 
@@ -217,7 +240,7 @@ pip install playwright && playwright install chromium
 python3 scripts/verify_playwright.py    # BASE 환경변수로 주소 변경 가능
 ```
 
-**43개 체크**: 라이브러리 → 헤더 `SDK 연동` 모달(열림·3줄 코드·원클릭 복사·닫기) → 세션 열기·마커 점프 → 라이브 샌드박스 3종(자동 재현 → 녹화 → 리플레이 → 규칙 엔진 마커) → 리포트·세션 다운로드 → 외부 로그 업로드 → SDK 모달 업로드 버튼으로 파일 선택 → 모바일 레이아웃 → **콘솔 에러 0건 · pageerror 0건**을 확인하고 `docs/screenshots/`를 다시 촬영합니다.
+**56개 체크**: 라이브러리 → 헤더 `SDK 연동` 모달(열림·3줄 코드·원클릭 복사·닫기) → 세션 열기·마커 점프 → **AI 진단 탭 3종 전환(패치·테스트 Diff·회귀 테스트, 이슈·CS 회신)** + **원클릭 복사 동작(패치·테스트·이슈 초안·CS 문안)** + GitHub Issue 새 창 링크 생성 및 외부 저장소 URL 입력 시 갱신 → 라이브 샌드박스 3종(자동 재현 → 녹화 → 리플레이 → 규칙 엔진 마커 → 실제 샌드박스 핸들러 기준 패치 생성) → 리포트(Markdown·JSON)에 패치·테스트·이슈·CS 포함 확인 → 외부 로그 업로드 → SDK 모달 업로드 버튼으로 파일 선택 → 모바일 레이아웃 → **콘솔 에러 0건 · pageerror 0건**을 확인하고 `docs/screenshots/`를 다시 촬영합니다.
 
 ---
 
@@ -322,7 +345,12 @@ src/
     types.ts                  Zod 스키마 단일 소스 (SDK 타입과 컴파일 타임 일치 검사)
     detector.ts               결정론적 패턴 탐지기 7규칙 (커스터마이징 지점)
     fallback-diagnosis.ts     키 없이도 동작하는 결정론적 진단 조합기
-    diagnosis-format.ts       Markdown/JSON 리포트 빌더
+    fallback-workflow.ts      수정 패치·회귀 테스트·GitHub Issue·CS 회신 결정론적 생성기
+    scenario-playbooks.ts     시나리오별 실제 핸들러 코드 컨텍스트·수정 플레이북 (샌드박스 3종 + 사전 세션 2종)
+    playbook-snippets.ts      시나리오별 Before/After 코드·회귀 테스트 스니펫
+    unified-diff.ts           Before/After → Unified Diff 생성기
+    diagnosis-format.ts       Markdown/JSON 리포트 빌더 + GitHub Issue URL 생성
+    clipboard.ts              원클릭 복사 헬퍼 (Clipboard API + fallback)
     log-import.ts             세션 JSON·일반 로그 배열 임포트
     diagnose-client.ts        /api/diagnose 호출 + 브라우저 폴백
     sdk-snippet.ts            SDK 연동 모달·문서 공용 3줄 코드 스니펫

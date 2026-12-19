@@ -12,6 +12,7 @@
 2. 결정론적 규칙 엔진이 “무엇이 언제 문제였는지”를 먼저 확정하고, AI는 그 증거 위에서 **CS용 3줄 요약**과 **개발자용 재현 스텝·원인·조치**를 쓴다
 3. API 키·로그 저장소·서버 비용 없이(무료 티어 + 정적 호스팅) **오류 없이** 항상 결과를 낸다
 4. 라이브 샌드박스에서 사용자가 **직접 장애를 일으켜** SDK 수집 → 탐지 → 진단 흐름 전체가 실제로 동작함을 보인다
+5. 진단에서 끝나지 않고 **수정 패치 · 회귀 테스트 · GitHub Issue 초안 · CS 회신 문안**까지 만들어 "단순 요약기"가 아닌 실무 AI 디버깅 워크플로우를 제공한다. 키·호출·스키마 오류가 있어도 같은 수준의 결정론적 폴백이 모든 항목을 채운다
 
 **비목표**
 
@@ -40,7 +41,7 @@
                     + eventId grounding)                 문장·스텝·액션 조합)
                              └────────────────┬────────────────┘
                                               ▼
-                              { source, model, diagnosis, findings, warning? }
+                  { source, model, diagnosis(core + fixPatch·regressionTest·issueDraft·csReply), findings, warning? }
 ```
 
 - **공용 스키마·함수**: `src/lib/types.ts`(Zod), `src/lib/detector.ts`, `src/lib/fallback-diagnosis.ts` 는 클라이언트·서버·테스트가 같은 파일을 공유한다. 클라이언트가 `/api/diagnose`에 닿지 못하면(정적 호스팅·네트워크 오류) **브라우저에서 같은 폴백 조합기**를 돌려 결과가 끊기지 않는다(`diagnose-client.ts`).
@@ -62,7 +63,11 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 | `error` | `kind('uncaught'\|'unhandledrejection'), message, stack?` | 전역 예외 |
 | `state` | `snapshot, diff[]` | 직전 스냅샷 대비 변경(`added/removed/changed`, path `fields.<라벨>`·`screen`·`path`·`flags`) |
 | `Finding` | `rule, severity, eventId, t, title, summary, evidence[], relatedEventIds[]` | 규칙 엔진이 확정한 증거 단위 |
-| `DiagnosisCore` | `headline, severity, csSummary[3], rootCause, developer{reproductionSteps, suspectedCauses}, recommendedActions[], timelineHighlights[]` | AI/폴백 공통 출력. Zod로 길이·enum 검증 |
+| `DiagnosisCore` | `headline, severity, csSummary[3], rootCause, developer{reproductionSteps, suspectedCauses}, recommendedActions[], timelineHighlights[]` + `fixPatch, regressionTest, issueDraft, csReply` | AI/폴백 공통 출력. Zod로 길이·enum·실무 산출물 스키마까지 검증 |
+| `FixPatch` | `title, filePath, reason, before, after, diff, relatedEventIds[]` | 수정 패치 제안. Before/After TypeScript 코드와 서버가 계산한 Unified Diff |
+| `RegressionTest` | `framework('vitest'\|'playwright'), title, filePath, summary, code, relatedEventIds[]` | 재발 방지 회귀 테스트 스니펫 |
+| `IssueDraft` | `title, body, labels[]` | GitHub Issue 초안(마크다운 본문). 그대로 복사하거나 `issues/new?...` 링크로 열 수 있음 |
+| `CsReply` | `subject, body` | CS팀이 고객에게 바로 보낼 안내 문안(개발 용어·내부 ID 없음) |
 | `SessionExport` / `DiagnosisExport` | `format, version, exportedAt, ...` | 세션 JSON은 다시 업로드해 열 수 있고, 진단 JSON은 별도 포맷 |
 
 **트레이드오프 — 왜 이벤트 단위 JSON인가**: rrweb식 DOM 덤프는 화면을 픽셀 단위로 재현할 수 있지만 크기·프라이버시(입력값·DOM 텍스트) 부담이 크고, AI 프롬프트에 넣기엔 노이즈가 많다. 대신 “앱이 선언한 화면 상태 + 네트워크 + 사용자 행동”만 남기면 세션당 수~수십 KB로 유지되어 브라우저에서 통째로 다루고 LLM에 넣기에 충분하다. 화면 재현은 완벽한 픽셀 복원 대신 **상태의 재현**을 택했다.
@@ -143,7 +148,9 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 - 시스템 프롬프트(한국어)는 역할과 12개 원칙을 고정한다: 주어진 이벤트·findings 밖의 사실 금지, 존재하는 `eventId`만 참조, `csSummary`는 정확히 3줄의 비개발자 언어(401 → “로그인이 만료(401)”), headline 1문장, severity·confidence 기준, 재현 스텝 형식, 액션 우선순위·대상, 신호가 없으면 억지로 만들지 않기.
 - 사용자 프롬프트는 세션 메타·초기 화면·**규칙 엔진 findings(요약·근거·관련 이벤트)**·최근 최대 160개 이벤트를 압축해 담는다. 요청/응답 본문은 220~260자로 잘라 토큰을 아낀다.
-- `generationConfig`: `responseMimeType: application/json`, `responseSchema`(DiagnosisCore 구조), `temperature: 0.2`.
+- 사용자 프롬프트에는 **[관련 클라이언트/핸들러 코드 컨텍스트]** 섹션이 함께 들어간다. `src/lib/scenario-playbooks.ts` 가 세션의 호스트·앱 이름으로 시나리오를 판별해 사전 세션 5종·라이브 샌드박스 3종의 실제 핸들러/클라이언트 코드 스니펫을 넣는다(샌드박스 3종은 `src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드 그대로). 외부 로그처럼 시나리오가 없으면 이 섹션에 "제공된 코드 컨텍스트 없음"을 명시한다.
+- 시스템 프롬프트 원칙 13~18은 실무 산출물 규칙을 고정한다: `fixPatch` 는 코드 컨텍스트가 있으면 그 파일·함수·변수를 그대로 사용한 Before/After TypeScript, `regressionTest` 는 관찰된 엔드포인트·상태코드로 재현되는 Vitest/Playwright 테스트 하나, `issueDraft` 는 110자 이내 제목·마크다운 본문·라벨 1~3개, `csReply` 는 고객에게 보낼 정중한 한국어(개발 용어·eventId·파일 경로 금지), `relatedEventIds` 는 실재 eventId만.
+- `generationConfig`: `responseMimeType: application/json`, `responseSchema`(DiagnosisCore 구조 + fixPatch·regressionTest·issueDraft·csReply), `temperature: 0.2`. `fixPatch.diff` 는 모델에게 받지 않고 서버가 `before`/`after` 에서 `createUnifiedDiff()` 로 계산한다.
 
 ### 6.3 검증·보정·폴백 체인
 
@@ -151,8 +158,9 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 2. 응답 JSON 파싱 실패·빈 응답·`thought:true` 파트 제외 후 텍스트 없음 → 폴백
 3. JSON 추출(코드펜스·앞뒤 설명이 섞여도 복구) → `parseDiagnosisCandidate`:
    - `csSummary`가 4줄 이상이면 **앞 3줄만** 사용, 빈 줄 제거
-   - **Zod `diagnosisCoreSchema`** 로 타입·enum·3줄 길이·필수 필드 검증. 3줄 미만·필드 누락·타입 오류면 `null` → 폴백(`gemini_schema_mismatch`)
-4. **grounding** — 모델이 지어낸 `timelineHighlights.eventId` 중 세션에 없는 것은 제거하고, 남은 것은 세션의 실제 `t`로 덮어쓴다. `rootCause.primaryEventId`가 없는 ID면 첫 finding의 이벤트로 보정. `suspectedCauses[].relatedEventIds` 도 세션 내 ID로 필터. confidence는 0~1로 클램프.
+   - `fixPatch.filePath`·`before`·`after` 가 있으면 `createUnifiedDiff` 로 `diff` 를 계산해 채운다. `before` 와 `after` 가 같으면 diff 가 비어 스키마에서 탈락 → 폴백
+   - **Zod `diagnosisCoreSchema`** 로 타입·enum·3줄 길이·필수 필드(핵심 진단 + `fixPatch`·`regressionTest`·`issueDraft`·`csReply`) 검증. 3줄 미만·필드 누락·타입 오류·산출물 스키마 불일치면 `null` → 폴백(`gemini_schema_mismatch`) — 이때도 모든 산출물이 결정론적 폴백으로 빠짐없이 채워진다
+4. **grounding** — 모델이 지어낸 `timelineHighlights.eventId` 중 세션에 없는 것은 제거하고, 남은 것은 세션의 실제 `t`로 덮어쓴다. `rootCause.primaryEventId`가 없는 ID면 첫 finding의 이벤트로 보정. `suspectedCauses[].relatedEventIds`·`fixPatch.relatedEventIds`·`regressionTest.relatedEventIds` 도 세션 내 ID로 필터. confidence는 0~1로 클램프.
 5. 타임아웃(30초, `AbortSignal.timeout`)·네트워크 오류 → 폴백(`gemini_timeout` / `gemini_network_error`)
 
 ### 6.4 결정론적 폴백 진단 (`src/lib/fallback-diagnosis.ts`)
@@ -167,6 +175,20 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - **권장 액션**: 규칙별 개발/CS/기획 액션을 P0~P2로 정렬, 중복 제거, 최대 7개. GET 중복 vs 쓰기 중복을 구분해 CS 문구가 틀리지 않게 함
 - **신뢰도**: 규칙 수·심각도·교차 확인 여부로 결정론적으로 0.4~0.92. 신호가 없으면 0.35 + “억지로 원인을 만들지 않음” 문장
 - 신호가 하나도 없는 세션도 스키마를 통과하는 진단을 만들고, 재현 스텝이 없으면 그 사실을 명시한다
+- 이어서 `buildFallbackWorkflow()` 가 실무 산출물을 만든다(§6.5)
+
+### 6.5 실무 산출물 생성 — 시나리오 코드 컨텍스트와 결정론적 폴백 (`src/lib/fallback-workflow.ts`, `src/lib/scenario-playbooks.ts`, `src/lib/unified-diff.ts`)
+
+키가 없는 기본 모드에서도 **수정 패치·회귀 테스트·GitHub Issue 초안·CS 회신 문안**이 실제로 쓸 만해야 하므로, 산출물도 같은 원칙(규칙 엔진 근거 + 결정론)으로 조합한다.
+
+- **시나리오 플레이북** (`scenario-playbooks.ts`): 세션의 네트워크 호스트(`hometown-love.example`, `admin.wello.example`, `miri-order.example`, `billing.example`, `signup.example`)와 앱 이름 단서로 5개 시나리오를 판별한다. 호스트가 없고 단서도 없는 외부 로그 임포트는 `generic` 으로 둔다(상대 경로 문자열만으로 오판하지 않음).
+  - 고향사랑기부·멀티탭 어드민·미리주문 마켓의 Before 코드는 **`src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드를 그대로** 옮긴 것이고, `scenario-playbooks.test.ts` 가 원본 파일과의 일치를 검증한다(샌드박스 동작을 바꾸지 않고 데모 버그를 재현 코드로 유지).
+  - 구독 갱신·본인인증 세션은 세션에서 관찰된 흐름을 옮긴 참고 핸들러 코드(`src/features/billing/renew-subscription.ts`, `src/features/signup/session.ts`)를 둔다.
+  - 각 플레이북은 `patchTitle/patchReason/before/after/testCode/issuePrefix/labels` 를 갖고, Before/After 코드와 회귀 테스트가 서로의 함수·심볼을 공유해 "패치한 대로 테스트"가 되게 맞춰져 있다.
+- **규칙 기반 범용 템플릿** (`GENERIC_TEMPLATES`): 시나리오가 `generic` 이거나 장애 신호가 없을 때 근본 원인 규칙(`auth_failure`, `server_error`, `client_error`, `duplicate_request`, `state_mismatch`, `network_delay`, `unhandled_error`, `quiet`)별 TypeScript Before/After·Vitest 테스트 템플릿에 **세션의 실제 엔드포인트·메서드·상태코드**를 채워 넣는다. 신호가 없는 세션은 억지 패치 대신 오류 계측 보강(`quiet`)을 제안한다.
+- **Unified Diff** (`createUnifiedDiff`): LCS 기반 줄 diff 로 hunk 헤더(`@@ -a,b +c,d @@`)와 `-`/`+`/공백 줄을 만든다. 서버의 Gemini 응답 보정과 결정론적 폴백 모두 같은 함수로 diff 를 계산해 UI·Markdown·JSON 결과가 일치한다.
+- **근거 연결**: `fixPatch.relatedEventIds`·`regressionTest.relatedEventIds` 는 근본 원인 finding 의 `relatedEventIds` 와 상위 finding 에서 모으고 세션에 실재하는 ID만 남긴다(`groundRelatedEventIds`). `fixPatch.reason` 에는 finding ID·시각·규칙·증거를 붙여 어떤 신호를 해결하는 수정인지 명시한다.
+- **Issue·CS 문안**: 이슈 본문은 요약·고객 제보·근본 원인·재현 스텝·규칙 엔진 신호(근거 포함)·기대/실제·수정 방향·환경을 마크다운으로 조립하고, CS 회신은 `csSummary` 3줄 + 규칙별 다음 조치(쓰기 요청 중복이면 중복 접수 확인·취소/환불 안내를 우선)로 고객에게 바로 보낼 문장을 만든다. 내부 eventId·파일 경로는 넣지 않는다.
 
 ## 7. UI와 리플레이 시계 (`src/components/`, `src/state/use-replay-clock.ts`)
 
@@ -175,7 +197,12 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - **3컬럼 레이아웃(xl 1440px)**: 좌측(당시 화면 + 상태 Diff) / 중앙(세션 헤더 + 스크러버 + 이벤트 타임라인 + 워터폴) / 우측(AI 진단). 1280px 미만·모바일은 세로 스택.
 - **마커 레인**: 시간상 가까운 마커(예: 13.15s/13.16s/13.4s)는 x좌표가 겹쳐 클릭을 가로채므로, 가로 간격 4.2% 미만이면 아래 레인으로 내려 배치한다.
 - **상태 색 규칙**: 성공(emerald) / 대기(amber) / 실패(rose) — 규칙 엔진과 같은 `classifyStatusValue` 를 써서 화면 프리뷰·Diff·탐지가 같은 해석을 공유한다.
-- **진단 패널**: 로딩 스켈레톤, `source` 배지(Gemini / 결정론적 폴백), warning, CS 3줄(복사 버튼), 근본 원인+신뢰도 바, 재현 스텝, 추정 원인(관련 시점 보기 버튼), 권장 액션, 타임라인 하이라이트(클릭 시 해당 이벤트로 점프), MD/JSON 내보내기.
+- **진단 패널**: 로딩 스켈레톤, `source` 배지(Gemini / 결정론적 폴백), warning, MD/JSON 내보내기 위에 **3개 탭**을 둔다.
+  - `요약·원인`: CS 3줄(복사 버튼), 근본 원인+신뢰도 바, 재현 스텝, 추정 원인(관련 시점 보기 버튼), 권장 액션, 타임라인 하이라이트(클릭 시 해당 이벤트로 점프)
+  - `패치·테스트`: 수정 패치 카드(파일 경로·제목·수정 이유·관련 이벤트 칩 · 색상 구분 Unified Diff · `<details>` Before/After 코드 · **Diff 복사 / After 코드 복사**), 회귀 테스트 카드(프레임워크·파일 경로·제목·요약 · 코드 · **테스트 코드 복사**)
+  - `이슈·CS 회신`: 편집 가능한 GitHub Issue 제목·본문 + **이슈 초안 복사** + **GitHub Issue 새 창으로 열기** 링크(`buildGitHubIssueUrl` 이 `https://github.com/{owner}/{repo}/issues/new?title=…&body=…&labels=…` 를 만들고, 대상 저장소 입력으로 기본 저장소를 바꿀 수 있음 — `owner/repo`·`github.com/owner/repo`·전체 URL 허용) + CS 회신 제목·본문과 **회신 문안 복사**
+  - 복사는 `src/lib/clipboard.ts`(Clipboard API + execCommand fallback)를 쓰고 버튼이 잠시 `복사됨`으로 바뀐다.
+- **리포트 내보내기**: Markdown 리포트에 `## 수정 패치 제안(Unified Diff·Before·After)`, `## 회귀 테스트 초안`, `## GitHub Issue 초안`, `## CS 고객 안내 문안` 섹션이 추가되고, JSON 은 `diagnosis` 아래에 같은 `fixPatch`·`regressionTest`·`issueDraft`·`csReply` 를 그대로 담는다.
 - **라이브러리**: 카드마다 탐지 결과를 미리 계산해 규칙 칩과 치명 건수를 보여준다(세션을 열기 전에 이미 “무엇이 터졌는지” 요약).
 - **업로드**: `window` 드래그 이벤트로 전체 화면 드롭 오버레이 + 숨은 파일 입력. 드롭과 파일 선택이 같은 `handleFile → handleImportedText` 핸들러를 쓴다.
 
@@ -190,6 +217,8 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 7. **서버 상태 없음** — Pages Function은 들어온 세션을 처리해 바로 잊는다. 저장·계정·요금 문제가 없고, 세션 데이터가 서버에 남지 않는다. 대신 이력 관리·공유 링크는 범위 밖이다.
 8. **테스트 전략** — SDK·탐지기·폴백은 jsdom 단위 테스트(72개)로, 실제 브라우저 흐름(라이브 녹화→리플레이→진단, 다운로드, 업로드, 모바일, 콘솔 오류 0건)은 Playwright 스크립트로 검증한다. 라이브 샌드박스는 실제 시간 지연(0.3~2.9초)을 쓰므로 단위 테스트 대신 E2E에서 검증한다.
 9. **Node 22.14에서 jsdom `^29.1.1` 고정** — 현재 실행 환경 호환성 때문에 devDependency 버전을 고정했다.
+10. **수정 패치는 "제안"이고 적용은 사람이 한다** — 자동으로 코드를 고치지 않는다. Before/After 와 계산된 Unified Diff, 관련 이벤트, 결정론적 회귀 테스트를 함께 보여 주어 적용 전에 검토하게 한다. 시나리오 3종의 Before 코드는 데모 재현을 위해 샌드박스에 일부러 남긴 버그 코드를 그대로 문맥으로 쓰고, 실제 수정 예시는 After 코드로 보여 준다.
+11. **GitHub Issue 링크는 새 창으로만 연다** — 토큰·권한 없이 `issues/new?...` URL 로 열기만 하므로 이슈 생성 권한을 앱에 위임하지 않는다. 기본 대상 저장소는 이 프로젝트 저장소이고 입력창에서 외부 저장소로 바꿀 수 있다.
 
 ## 9. 한계와 다음 단계
 
@@ -197,3 +226,4 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 - 탐지 임계값(2초, 1.5초, 0.8초, 2.5초)은 사전 녹화 세션과 샌드박스를 기준으로 정했다. 실제 트래픽이 쌓이면 오탐/미탐을 보고 세션 유형별로 조정하는 것이 좋다.
 - Gemini 무료 티어 한도(429)에 걸리면 폴백 진단으로 자동 전환된다. 여러 건을 연속 진단하는 운영 도구로 확장할 때는 서버 측 결과 캐시·요청 큐가 필요하다.
 - 상태 불일치 탐지는 “상태 키 값 분류”라는 휴리스틱에 의존한다. 앱이 화면 상태를 표준화된 키(예: `status: 'PENDING' | 'PAID' | 'FAILED'`)로 넘기면 탐지 정확도가 더 올라간다.
+- 수정 패치·회귀 테스트는 제안 초안이다. 저장소에 자기 코드 컨텍스트를 넘기는 통합(예: 소스 맵·파일 스니펫 첨부)을 추가하면 더 정확한 Before/After 를 만들 수 있고, 패치 자동 적용·PR 생성은 범위 밖이다.
