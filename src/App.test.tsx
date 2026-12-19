@@ -1,0 +1,78 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import App from './App.tsx';
+import { prerecordedSessions } from './data/sessions.ts';
+
+const sampleLogText = readFileSync(resolve(__dirname, '../public/samples/generic-service-log.json'), 'utf8');
+
+describe('ReplayLens App', () => {
+  it('라이브러리에 사전 녹화 세션 5종과 업로드 안내를 보여준다', () => {
+    render(<App />);
+    expect(screen.getByText('ReplayLens')).toBeInTheDocument();
+    expect(screen.getByText(/장애 세션 라이브러리/)).toBeInTheDocument();
+    const cards = screen.getAllByRole('button', { name: /^세션 열기: / });
+    expect(cards).toHaveLength(5);
+    expect(screen.getByText(/내 로그로 진단해 보기/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /외부 로그 예시 열기/ })).toBeInTheDocument();
+    // 탐지 건수가 카드에 미리 계산되어 보인다 (세션1: 7건)
+    expect(within(cards[0] as HTMLElement).getByText(/탐지 7건/)).toBeInTheDocument();
+  });
+
+  it('세션을 열면 리플레이 워크스페이스와 결정론적 AI 진단이 표시되고, 마커 클릭으로 시점이 이동한다', async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: `세션 열기: ${prerecordedSessions[0]?.title}` }));
+
+    expect(await screen.findByTestId('replay-workspace')).toBeInTheDocument();
+    expect(screen.getByTestId('session-title')).toHaveTextContent('외부 납부 복귀 후 완료가 화면에 안 뜨고');
+
+    // API 에 닿지 못해도 브라우저에서 결정론적 폴백 진단이 나온다
+    const headline = await screen.findByTestId('diagnosis-headline', {}, { timeout: 4000 });
+    expect(headline.textContent).toContain('만료');
+    expect(screen.getByText('CS·운영팀용 3줄 요약')).toBeInTheDocument();
+    expect(screen.getByText('결정론적 폴백 (규칙 엔진)')).toBeInTheDocument();
+
+    // 타임라인 마커: 세션1은 7개
+    const markers = screen.getAllByRole('button', { name: /^마커: / });
+    expect(markers).toHaveLength(7);
+    expect(screen.getByTestId('scrubber-time').textContent).toContain('0:00.0');
+
+    await user.click(markers[0] as HTMLElement);
+    expect(screen.getByTestId('scrubber-time').textContent).toContain('0:13');
+    // 선택한 401 이벤트의 상세(응답 본문)가 이벤트 타임라인에 열린다
+    expect(screen.getAllByText(/TOKEN_EXPIRED/).length).toBeGreaterThan(0);
+    expect(screen.getByText('Response Body')).toBeInTheDocument();
+    // 당시 화면 프리뷰는 '완료 확인 중' 스냅샷을 보여준다
+    expect(screen.getAllByText('납부 결과 확인').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('완료 확인 중...').length).toBeGreaterThan(0);
+  });
+
+  it('외부 JSON 로그 예시를 불러오면 타임라인 세션으로 변환해 진단한다', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url === '/samples/generic-service-log.json') {
+        return new Response(sampleLogText, { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      throw new TypeError(`unexpected fetch ${url}`);
+    });
+
+    render(<App />);
+    await user.click(screen.getByRole('button', { name: /외부 로그 예시 열기/ }));
+
+    expect(await screen.findByTestId('replay-workspace')).toBeInTheDocument();
+    expect(screen.getByText(/외부 로그 임포트/)).toBeInTheDocument();
+    expect(screen.getByTestId('session-title').textContent).toContain('generic-service-log.json');
+
+    const headline = await screen.findByTestId('diagnosis-headline', {}, { timeout: 4000 });
+    expect(headline.textContent.length).toBeGreaterThan(5);
+    // 변환된 로그에서 규칙 엔진 마커가 만들어지고, 마커를 누르면 이벤트가 열린다
+    const markers = screen.getAllByRole('button', { name: /^마커: / });
+    expect(markers.length).toBeGreaterThanOrEqual(4);
+    await user.click(markers[0] as HTMLElement);
+    expect(screen.getByTestId('scrubber-time').textContent).not.toContain('0:00.0');
+  });
+});

@@ -1,0 +1,247 @@
+"""
+ReplayLens 브라우저 E2E 검증 + 스크린샷 촬영 스크립트.
+
+전제:
+  npm run build && npm run preview   # http://127.0.0.1:4173 에서 실행 중이어야 함
+  pip install playwright && playwright install chromium   (또는 저장된 브라우저 경로 지정)
+  python3 scripts/verify_playwright.py
+
+검증 항목:
+  1) 라이브러리에 사전 녹화 세션 5종 표시
+  2) 세션 열기 → 리플레이 워크스페이스 + 결정론적 AI 진단 + 마커 점프
+  3) 라이브 샌드박스 3종(고향사랑기부·멀티탭 어드민·장바구니): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
+  4) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단
+  5) 리포트 Markdown/JSON 내보내기(다운로드) 동작
+  6) 전 과정에서 브라우저 콘솔 에러 0건 · pageerror 0건
+"""
+import json
+import os
+import re
+import sys
+import tempfile
+from playwright.sync_api import sync_playwright, expect
+
+BASE = os.environ.get("BASE", "http://127.0.0.1:4173")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+OUT = os.path.join(ROOT, "docs", "screenshots")
+SAMPLE_LOG = os.path.join(ROOT, "public", "samples", "generic-service-log.json")
+os.makedirs(OUT, exist_ok=True)
+
+console_errors: list[str] = []
+page_errors: list[str] = []
+checks: list[tuple[str, bool, str]] = []
+
+
+def check(name: str, condition: bool, detail: str = "") -> None:
+    checks.append((name, bool(condition), detail))
+    mark = "PASS" if condition else "FAIL"
+    print(f"[{mark}] {name}{(' — ' + detail) if detail else ''}")
+
+
+def marker_labels(page):
+    return [el.get_attribute("aria-label") or "" for el in page.locator("button[aria-label^='마커: ']").all()]
+
+
+def wait_diagnosis(page):
+    page.wait_for_selector("[data-testid='diagnosis-content']", timeout=10000)
+    page.wait_for_timeout(350)
+
+
+def run_sandbox_auto(page, scenario_name: str, done_selector: str, done_text: str | None = None):
+    """샌드박스 시나리오를 선택하고 자동 재현을 끝까지 돌린다."""
+    page.get_by_role("button", name=re.compile(scenario_name)).first.click()
+    page.wait_for_timeout(120)
+    page.locator("[data-testid='sandbox-start']").click()
+    page.wait_for_timeout(250)
+    page.locator("[data-testid='sandbox-auto']").click()
+    if done_text:
+        page.wait_for_function(
+            "text => (document.querySelector('[data-testid=\"sandbox-app\"]')?.textContent || '').includes(text)",
+            arg=done_text,
+            timeout=30000,
+        )
+    if done_selector:
+        page.wait_for_selector(done_selector, timeout=30000)
+    page.wait_for_timeout(1600)  # 마지막 지연 응답·오류 이벤트가 기록될 시간
+
+
+def stop_and_open_replay(page):
+    page.locator("[data-testid='sandbox-stop']").click()
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+
+
+def dismiss_notice(page):
+    close = page.locator("button[aria-label='알림 닫기']")
+    if close.count() > 0:
+        try:
+            close.first.click(timeout=1500)
+        except Exception:
+            pass
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch()
+    ctx = browser.new_context(viewport={"width": 1440, "height": 900}, device_scale_factor=1, locale="ko-KR", accept_downloads=True)
+    page = ctx.new_page()
+    page.on("console", lambda m: console_errors.append(f"console.{m.type}: {m.text}") if m.type == "error" else None)
+    page.on("pageerror", lambda e: page_errors.append(f"pageerror: {e}"))
+
+    # 1) 라이브러리 -----------------------------------------------------------
+    page.goto(BASE, wait_until="networkidle")
+    page.wait_for_timeout(400)
+    cards = page.locator("button[aria-label^='세션 열기']")
+    check("라이브러리: 사전 녹화 세션 5종 카드", cards.count() == 5, f"cards={cards.count()}")
+    check("헤더 모드 배지 표시", page.get_by_text(re.compile("결정론적 진단 모드|Gemini 연결됨")).count() > 0)
+    page.screenshot(path=os.path.join(OUT, "01-library.png"))
+
+    # 2) 사전 녹화 세션 1 리플레이 -------------------------------------------
+    cards.first.click()
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+    title = page.locator("[data-testid='session-title']").inner_text()
+    check("세션1 열기", "외부 납부 복귀" in title, title)
+    markers = marker_labels(page)
+    check("세션1 규칙 엔진 마커 7개", len(markers) == 7, f"markers={len(markers)}")
+    headline = page.locator("[data-testid='diagnosis-headline']").inner_text()
+    check("세션1 폴백 진단 헤드라인", "만료" in headline and "중복" in headline, headline)
+    check("CS 3줄 요약 카드", page.get_by_text("CS·운영팀용 3줄 요약").count() == 1)
+    page.screenshot(path=os.path.join(OUT, "02-replay-workspace.png"))
+
+    # 첫 마커(401) 클릭 → 타임라인 이동 + 이벤트 상세
+    page.locator("button[aria-label^='마커: ']").first.click()
+    page.wait_for_timeout(450)
+    scrub_time = page.locator("[data-testid='scrubber-time']").inner_text()
+    check("마커 클릭 시 타임라인 점프", "0:13" in scrub_time, scrub_time)
+    check("이벤트 상세(응답 본문) 표시", page.get_by_text("Response Body").count() >= 1 and page.get_by_text(re.compile("TOKEN_EXPIRED")).count() >= 1)
+    page.screenshot(path=os.path.join(OUT, "03-finding-jump-401.png"))
+
+    # 상태 불일치 칩으로 점프
+    mismatch_chip = page.locator("section button").filter(has_text=re.compile("^상태 불일치$"))
+    if mismatch_chip.count() == 0:
+        mismatch_chip = page.get_by_role("button", name=re.compile("상태 불일치")).filter(has_not=page.locator("svg"))
+    if mismatch_chip.count() > 0:
+        mismatch_chip.first.click()
+        page.wait_for_timeout(450)
+        check("상태 불일치 시점 이동", "0:13" in page.locator("[data-testid='scrubber-time']").inner_text(), page.locator("[data-testid='scrubber-time']").inner_text())
+        page.screenshot(path=os.path.join(OUT, "04-state-mismatch.png"))
+    else:
+        check("상태 불일치 칩 존재", False)
+
+    # 3) 라이브 샌드박스 — 고향사랑기부 -------------------------------------
+    page.get_by_role("button", name="직접 장애 내보기").click()
+    page.wait_for_timeout(300)
+
+    run_sandbox_auto(page, "고향사랑기부", "[data-sandbox-screen='done']")
+    rec_badge = page.locator("header span").filter(has_text=re.compile("^REC ")).first.inner_text()
+    check("고향사랑기부 라이브 녹화 진행", "REC" in rec_badge and "이벤트" in rec_badge, rec_badge)
+    check("가상 PG→401→재시도→중복 접수 화면 도달", "200,000원" in page.locator("[data-testid='sandbox-app']").inner_text())
+    page.screenshot(path=os.path.join(OUT, "05-sandbox-recording.png"))
+
+    stop_and_open_replay(page)
+    check("라이브 세션 → 리플레이 워크스페이스", page.get_by_text("라이브 녹화 세션 (SDK 실시간 수집)").count() >= 1)
+    live_markers = marker_labels(page)
+    live_rules = " ".join(live_markers)
+    for expected, needle in [
+        ("401 인증 실패", "인증 실패 (401)"),
+        ("상태 불일치(완료 미반영)", "상태 불일치"),
+        ("응답 지연", "응답 지연 (2.1초)"),
+        ("서버 오류 500", "서버 오류 (500)"),
+        ("중복 요청", "중복 요청"),
+        ("Unhandled Rejection", "Unhandled Rejection"),
+    ]:
+        check(f"라이브 세션 탐지: {expected}", needle in live_rules, f"markers={len(live_markers)}")
+    check("라이브 진단 생성", len(page.locator("[data-testid='diagnosis-headline']").inner_text()) > 10, page.locator("[data-testid='diagnosis-headline']").inner_text())
+    dismiss_notice(page)
+    page.wait_for_timeout(250)
+    page.screenshot(path=os.path.join(OUT, "06-live-replay-diagnosis.png"))
+
+    # 리포트/세션 내보내기 (다운로드)
+    with page.expect_download() as dl_md:
+        page.get_by_role("button", name="Markdown 리포트 내보내기").click()
+    md_path = dl_md.value.path()
+    md_text = open(md_path, encoding="utf-8").read() if md_path else ""
+    check("Markdown 리포트 다운로드", md_text.startswith("# 장애 진단 리포트"), dl_md.value.suggested_filename)
+    with page.expect_download() as dl_json:
+        page.get_by_role("button", name="JSON 리포트 내보내기").click()
+    json_path = dl_json.value.path()
+    json_payload = json.loads(open(json_path, encoding="utf-8").read()) if json_path else {}
+    check("JSON 리포트 다운로드 + 스키마", json_payload.get("format") == "cs-replay-diagnosis" and json_payload.get("session", {}).get("id", "").startswith("live-"), dl_json.value.suggested_filename)
+
+    # 4) 라이브 샌드박스 — 멀티탭 어드민 ------------------------------------
+    page.get_by_role("button", name="직접 장애 내보기").click()
+    page.wait_for_timeout(300)
+    run_sandbox_auto(page, "멀티탭 어드민", None, done_text="승인 완료")
+    stop_and_open_replay(page)
+    multitab_markers = " ".join(marker_labels(page))
+    for expected, needle in [
+        ("401 인증 실패", "인증 실패 (401)"),
+        ("상태 불일치(승인 완료 표시)", "상태 불일치"),
+        ("중복 요청(/api/me)", "중복 요청"),
+        ("Unhandled Rejection", "Unhandled Rejection"),
+    ]:
+        check(f"멀티탭 라이브 탐지: {expected}", needle in multitab_markers)
+    dismiss_notice(page)
+
+    # 5) 라이브 샌드박스 — 장바구니 사전 주문서 ----------------------------
+    page.get_by_role("button", name="직접 장애 내보기").click()
+    page.wait_for_timeout(300)
+    run_sandbox_auto(page, "미리주문 마켓", None, done_text="결제 완료")
+    stop_and_open_replay(page)
+    cart_markers = " ".join(marker_labels(page))
+    for expected, needle in [
+        ("요청 거절 410", "요청 거절 (410)"),
+        ("요청 거절 409", "요청 거절 (409)"),
+        ("서버 오류 504", "서버 오류 (504)"),
+        ("중복 요청", "중복 요청"),
+        ("상태 불일치(결제 완료 표시)", "상태 불일치"),
+        ("Unhandled Rejection", "Unhandled Rejection"),
+    ]:
+        check(f"장바구니 라이브 탐지: {expected}", needle in cart_markers)
+    dismiss_notice(page)
+
+    # 6) 외부 JSON 로그 업로드 (드래그&드롭과 같은 핸들러) -------------------
+    page.get_by_role("button", name="장애 세션 라이브러리").click()
+    page.wait_for_timeout(250)
+    with open(SAMPLE_LOG, encoding="utf-8") as f:
+        sample_buffer = f.read().encode("utf-8")
+    page.locator("[data-testid='file-input']").set_input_files(
+        {"name": "custom-order-service-log.json", "mimeType": "application/json", "buffer": sample_buffer}
+    )
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+    check("외부 로그 업로드 → 세션 변환", page.get_by_text("외부 로그 임포트").count() >= 1 and "custom-order-service-log.json" in page.locator("[data-testid='session-title']").inner_text())
+    upload_markers = marker_labels(page)
+    check("외부 로그에서도 규칙 엔진 마커 생성", len(upload_markers) >= 4, f"markers={len(upload_markers)}")
+    dismiss_notice(page)
+
+    # 7) 모바일 레이아웃 -----------------------------------------------------
+    mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, locale="ko-KR")
+    mpage = mctx.new_page()
+    mpage.on("console", lambda m: console_errors.append(f"[mobile] console.{m.type}: {m.text}") if m.type == "error" else None)
+    mpage.on("pageerror", lambda e: page_errors.append(f"[mobile] pageerror: {e}"))
+    mpage.goto(BASE, wait_until="networkidle")
+    mpage.wait_for_timeout(400)
+    mpage.screenshot(path=os.path.join(OUT, "07-mobile-library.png"))
+    mpage.locator("button[aria-label^='세션 열기']").first.click()
+    mpage.wait_for_selector("[data-testid='diagnosis-content']", timeout=10000)
+    mpage.wait_for_timeout(300)
+    mpage.screenshot(path=os.path.join(OUT, "08-mobile-replay.png"), full_page=True)
+    check("모바일에서도 세션 열기·진단 표시", len(mpage.locator("[data-testid='diagnosis-headline']").inner_text()) > 5)
+    mctx.close()
+
+    check("브라우저 콘솔 에러 0건", len(console_errors) == 0, str(console_errors[:3]))
+    check("pageerror 0건", len(page_errors) == 0, str(page_errors[:3]))
+
+    browser.close()
+
+failed = [c for c in checks if not c[1]]
+print()
+print(f"TOTAL {len(checks)} checks, FAILED {len(failed)}")
+for name, _, detail in failed:
+    print(f"  - FAILED: {name} {detail}")
+if console_errors:
+    print("console errors:", console_errors)
+if page_errors:
+    print("page errors:", page_errors)
+sys.exit(1 if failed or console_errors or page_errors else 0)
