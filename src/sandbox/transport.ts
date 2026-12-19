@@ -9,7 +9,7 @@ import type { FetchLike } from '@replay-lens/sdk';
  * 가짜 로그가 아니라 실제로 동작한다.
  */
 
-export type SandboxScenarioId = 'donation' | 'multitab' | 'cart';
+export type SandboxScenarioId = 'checkout' | 'multitab' | 'cart';
 
 export interface SandboxScenarioInfo {
   id: SandboxScenarioId;
@@ -24,31 +24,31 @@ export interface SandboxScenarioInfo {
 
 export const SANDBOX_SCENARIOS: SandboxScenarioInfo[] = [
   {
-    id: 'donation',
-    name: '고향사랑기부 · 외부 결제 복귀',
-    appName: '고향사랑e음 (라이브 샌드박스)',
-    envUrl: 'https://hometown-love.example/donate',
-    title: '외부 결제창 복귀 후 401 토큰 만료 → 완료 미반영 → 중복 납부',
-    description: '금액을 입력하고 납부하기 → 외부 결제창에서 돌아오면 토큰이 만료돼 401이 나고, 화면은 "완료 확인 중"에 멈춥니다. 다시 시도 버튼을 연달아 누르면 중복 요청과 Unhandled Error가 발생합니다.',
+    id: 'checkout',
+    name: 'Checkout 결제 플로우',
+    appName: 'Checkout Payment Gateway (라이브 샌드박스)',
+    envUrl: 'https://checkout.example/pay',
+    title: '외부 PG 복귀 후 401 토큰 만료 → 완료 미반영 → 중복 결제',
+    description: '금액을 입력하고 결제하기 → 외부 PG에서 돌아오면 토큰이 만료돼 401이 나고, 화면은 "완료 확인 중"에 멈춥니다. 다시 시도 버튼을 연달아 누르면 중복 요청과 Unhandled Error가 발생합니다.',
     steps: [
-      '기부 금액(예: 100000)을 입력하고 지역을 고른 뒤 약관에 동의합니다.',
-      '“납부하기”를 누르면 외부 결제창(가상 PG)으로 이동합니다.',
+      '결제 금액(예: 49000)을 입력하고 배송지를 고른 뒤 주문 내용을 확인합니다.',
+      '“결제하기”를 누르면 외부 결제창(가상 PG)으로 이동합니다.',
       '0.5초 이상 기다렸다가 “결제 완료하고 돌아오기”를 누릅니다 → 복귀 직후 401 인증 실패와 상태 미반영이 발생합니다.',
-      '“완료 확인 중”이 3초 넘게 유지되면 “납부 다시 시도”를 0.4초 안에 두 번 누릅니다 → 중복 요청·서버 오류·Unhandled Rejection이 기록됩니다.',
+      '“완료 확인 중”이 3초 넘게 유지되면 “결제 다시 시도”를 0.4초 안에 두 번 누릅니다 → 중복 요청·서버 오류·Unhandled Rejection이 기록됩니다.',
       '녹화 중지를 누르면 방금 세션으로 바로 리플레이·AI 진단이 열립니다.',
     ],
     autoLabel: '자동으로 이 장애를 재현하기',
   },
   {
     id: 'multitab',
-    name: '웰로·웰로비즈 멀티탭 어드민',
-    appName: '웰로비즈 어드민 · 웰로 어드민 (라이브 샌드박스)',
-    envUrl: 'https://admin.wello.example/wellobiz/campaigns/1042',
+    name: '멀티탭 어드민',
+    appName: 'Multi-Tab Admin Console (라이브 샌드박스)',
+    envUrl: 'https://admin.console.example/orders/1042',
     title: '다른 탭 로그인으로 쿠키 덮어쓰기 → 승인 401 → 화면엔 "승인 완료"',
-    description: '탭 B(웰로 어드민)로 전환해 다른 계정으로 로그인하면 공유 쿠키가 덮어써집니다. 탭 A(웰로비즈)로 돌아와 승인하면 401이 나지만 화면에는 "승인 완료"가 표시되고 세션 확인 요청이 연달아 401로 실패합니다.',
+    description: '탭 B(정산 어드민)로 전환해 다른 계정으로 로그인하면 공유 쿠키가 덮어써집니다. 탭 A(주문 어드민)로 돌아와 승인하면 401이 나지만 화면에는 "승인 완료"가 표시되고 세션 확인 요청이 연달아 401로 실패합니다.',
     steps: [
-      '“웰로 어드민 탭으로 전환”을 누릅니다 → 다른 계정(박정산)으로 로그인되며 공유 세션이 바뀝니다.',
-      '“웰로비즈 탭으로 돌아가기”를 누릅니다.',
+      '“새 탭에서 정산 어드민 열기”를 누릅니다 → 다른 계정(운영자 B)으로 로그인되며 공유 세션이 바뀝니다.',
+      '“주문 어드민 탭으로 돌아가기”를 누릅니다.',
       '“승인하기”를 누릅니다 → 승인 요청 401, 화면은 “승인 완료” 표시, /api/me 401 2연타, Unhandled Rejection이 기록됩니다.',
       '녹화 중지를 누르면 리플레이·AI 진단으로 이동합니다.',
     ],
@@ -56,9 +56,9 @@ export const SANDBOX_SCENARIOS: SandboxScenarioInfo[] = [
   },
   {
     id: 'cart',
-    name: '미리주문 마켓 · 사전 주문서 만료',
-    appName: '미리주문 마켓 (라이브 샌드박스)',
-    envUrl: 'https://miri-order.example/cart',
+    name: '장바구니 주문',
+    appName: 'Cart & Inventory (라이브 샌드박스)',
+    envUrl: 'https://cart.example/cart',
     title: '주문서 만료(410) → 재발급 → 재고 부족(409) → 화면엔 "결제 완료"',
     description: '결제하기를 누르면 만료된 주문서(410)를 자동 재발급한 뒤 결제 승인을 시도합니다. 승인은 재고 부족(409)으로 2.4초 만에 실패하지만 화면은 완료 스텝으로 넘어가고 예외가 발생합니다. 대기 중 “결제 다시 시도”를 누르면 중복 요청과 504가 겹칩니다.',
     steps: [
@@ -99,50 +99,50 @@ function requestOf(input: RequestInfo | URL, init?: RequestInit): { method: stri
 }
 
 export function createSandboxTransport(scenarioId: SandboxScenarioId): FetchLike {
-  if (scenarioId === 'donation') return createDonationTransport();
+  if (scenarioId === 'checkout') return createCheckoutTransport();
   if (scenarioId === 'multitab') return createMultitabTransport();
   return createCartTransport();
 }
 
 // ---------------------------------------------------------------------------
-// 고향사랑기부
+// Checkout Payment Gateway
 // ---------------------------------------------------------------------------
-function createDonationTransport(): FetchLike {
+function createCheckoutTransport(): FetchLike {
   let tokenExpiresAt = Number.POSITIVE_INFINITY;
   let creationTicket = 0;
   let sequence = 1001;
-  const orders = new Map<string, { amount: number; region: string; createdAt: number; paid: boolean }>();
+  const orders = new Map<string, { amount: number; destination: string; createdAt: number; paid: boolean }>();
 
   const tokenValid = () => Date.now() < tokenExpiresAt;
 
   return async (input, init) => {
     const { method, path, body } = requestOf(input, init);
 
-    if (method === 'POST' && path === '/api/donations') {
+    if (method === 'POST' && path === '/api/orders') {
       const ticket = ++creationTicket;
       const amount = typeof body.amount === 'number' ? body.amount : Number(body.amount ?? 0);
-      const region = typeof body.region === 'string' ? body.region : '경남 하동군';
+      const destination = typeof body.destination === 'string' ? body.destination : '서울 강남구';
 
       if (ticket === 1) {
         await sleep(320);
-        const orderId = `DN-LIVE-${sequence++}`;
-        orders.set(orderId, { amount, region, createdAt: Date.now(), paid: false });
+        const orderId = `ORD-LIVE-${sequence++}`;
+        orders.set(orderId, { amount, destination, createdAt: Date.now(), paid: false });
         // 외부 PG에 머무는 동안 토큰이 만료되도록 0.5초 뒤 만료 시각을 잡아 둔다
         tokenExpiresAt = Date.now() + 500;
-        return jsonResponse(200, { orderId, amount, region, status: 'CREATED' });
+        return jsonResponse(200, { orderId, amount, destination, status: 'CREATED' });
       }
       if (ticket === 2) {
         await sleep(2100);
         if (!tokenValid()) return jsonResponse(401, { error: 'TOKEN_EXPIRED', message: '액세스 토큰이 만료되었습니다' });
-        const orderId = `DN-LIVE-${sequence++}`;
-        orders.set(orderId, { amount, region, createdAt: Date.now(), paid: false });
-        return jsonResponse(200, { orderId, amount, region, status: 'CREATED' });
+        const orderId = `ORD-LIVE-${sequence++}`;
+        orders.set(orderId, { amount, destination, createdAt: Date.now(), paid: false });
+        return jsonResponse(200, { orderId, amount, destination, status: 'CREATED' });
       }
       // 세 번째 요청부터는 서버 중복 등록 제약에 걸린 것처럼 500 (연타로 들어온 중복 요청)
       await sleep(950);
       return jsonResponse(500, {
         error: 'DB_UNIQUE_VIOLATION',
-        message: '중복 납부 등록 제약 위반: 동일 금액의 납부가 이미 접수되었습니다',
+        message: '중복 주문 등록 제약 위반: 동일 금액의 주문이 이미 접수되었습니다',
       });
     }
 
@@ -152,7 +152,7 @@ function createDonationTransport(): FetchLike {
       return jsonResponse(200, { accessToken: 'eyJhbGciOiJIUzI1NiJ9.live-sandbox-signature', expiresIn: 3600 });
     }
 
-    const statusMatch = /^\/api\/donations\/([^/]+)\/status$/.exec(path);
+    const statusMatch = /^\/api\/orders\/([^/]+)\/status$/.exec(path);
     if (method === 'GET' && statusMatch) {
       if (!tokenValid()) {
         await sleep(110);
@@ -162,7 +162,7 @@ function createDonationTransport(): FetchLike {
       await sleep(2100);
       const orderId = statusMatch[1] as string;
       const order = orders.get(orderId);
-      if (!order) return jsonResponse(404, { error: 'NOT_FOUND', message: '납부 건을 찾을 수 없습니다' });
+      if (!order) return jsonResponse(404, { error: 'NOT_FOUND', message: '주문 건을 찾을 수 없습니다' });
       const paid = order.paid || Date.now() - order.createdAt >= 600;
       order.paid = paid;
       return jsonResponse(200, {
@@ -173,7 +173,7 @@ function createDonationTransport(): FetchLike {
       });
     }
 
-    const confirmMatch = /^\/api\/donations\/([^/]+)\/confirm$/.exec(path);
+    const confirmMatch = /^\/api\/orders\/([^/]+)\/confirm$/.exec(path);
     if (method === 'POST' && confirmMatch) {
       if (!tokenValid()) {
         await sleep(130);
@@ -192,10 +192,10 @@ function createDonationTransport(): FetchLike {
 }
 
 // ---------------------------------------------------------------------------
-// 웰로 · 웰로비즈 멀티탭 어드민
+// Multi-Tab Admin Console
 // ---------------------------------------------------------------------------
 function createMultitabTransport(): FetchLike {
-  let cookieOwner: 'biz' | 'operator' = 'biz';
+  let cookieOwner: 'order_admin' | 'operator' = 'order_admin';
   let meCount = 0;
 
   return async (input, init) => {
@@ -204,10 +204,10 @@ function createMultitabTransport(): FetchLike {
     if (method === 'POST' && path === '/api/auth/login') {
       await sleep(240);
       const email = typeof body.email === 'string' ? body.email : '';
-      const isOperator = email.startsWith('park');
+      const isOperator = email.startsWith('operator');
       if (isOperator) cookieOwner = 'operator';
       return jsonResponse(200, {
-        user: { name: isOperator ? '박정산' : '김비즈', role: isOperator ? 'operator' : 'wellobiz_admin' },
+        user: { name: isOperator ? '운영자 B' : '운영자 A', role: isOperator ? 'operator' : 'order_admin' },
         expiresIn: 3600,
       });
     }
@@ -220,15 +220,15 @@ function createMultitabTransport(): FetchLike {
       });
     }
 
-    if (method === 'POST' && /^\/api\/campaigns\/[^/]+\/approve$/.test(path)) {
+    if (method === 'POST' && /^\/api\/orders\/[^/]+\/approve$/.test(path)) {
       await sleep(220);
-      if (cookieOwner !== 'biz') {
+      if (cookieOwner !== 'order_admin') {
         return jsonResponse(401, {
           error: 'SESSION_INVALID',
           message: '다른 탭에서 로그인이 갱신되어 현재 세션이 만료되었습니다',
         });
       }
-      return jsonResponse(200, { campaignId: '1042', status: 'APPROVED' });
+      return jsonResponse(200, { orderId: '1042', status: 'APPROVED' });
     }
 
     if (method === 'GET' && path === '/api/me') {
@@ -237,7 +237,7 @@ function createMultitabTransport(): FetchLike {
       if (cookieOwner === 'operator') {
         return jsonResponse(401, { error: 'SESSION_INVALID', message: '탭의 세션이 다른 로그인으로 대체되었습니다' });
       }
-      return jsonResponse(200, { user: { name: '김비즈', role: 'wellobiz_admin' } });
+      return jsonResponse(200, { user: { name: '운영자 A', role: 'order_admin' } });
     }
 
     await sleep(60);
@@ -246,7 +246,7 @@ function createMultitabTransport(): FetchLike {
 }
 
 // ---------------------------------------------------------------------------
-// 미리주문 마켓 — 사전 주문서 만료 · 재고 부족
+// Cart & Inventory — 주문서 만료 · 재고 부족
 // ---------------------------------------------------------------------------
 function createCartTransport(): FetchLike {
   let confirmCount = 0;
@@ -259,18 +259,18 @@ function createCartTransport(): FetchLike {
         await sleep(280);
         return jsonResponse(200, {
           quoteId: 'Q-LIVE-041-R1',
-          totalAmount: 18400,
+          totalAmount: 39000,
           expiresIn: 600,
           items: [
-            { name: '새송이버섯', qty: 2, unitPrice: 5200 },
-            { name: '유기농 두부', qty: 1, unitPrice: 8000 },
+            { name: '노트북 파우치', qty: 2, unitPrice: 12000 },
+            { name: 'USB-C 허브', qty: 1, unitPrice: 15000 },
           ],
         });
       }
       await sleep(320);
       return jsonResponse(410, {
         error: 'QUOTE_EXPIRED',
-        message: '사전 주문서가 만료되었습니다. 새 주문서를 발급받아 주세요.',
+        message: '주문서가 만료되었습니다. 새 주문서를 발급받아 주세요.',
       });
     }
 
@@ -282,7 +282,7 @@ function createCartTransport(): FetchLike {
         return jsonResponse(409, {
           error: 'OUT_OF_STOCK',
           message: '재고가 부족합니다',
-          items: [{ name: '새송이버섯', available: 0 }],
+          items: [{ name: '노트북 파우치', available: 0 }],
         });
       }
       if (confirmCount === 2) {
@@ -297,10 +297,10 @@ function createCartTransport(): FetchLike {
       await sleep(350);
       return jsonResponse(200, {
         items: [
-          { name: '새송이버섯', qty: 0, available: 0 },
-          { name: '유기농 두부', qty: 1, available: 12 },
+          { name: '노트북 파우치', qty: 0, available: 0 },
+          { name: 'USB-C 허브', qty: 1, available: 12 },
         ],
-        totalAmount: 8000,
+        totalAmount: 15000,
       });
     }
 

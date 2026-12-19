@@ -94,15 +94,15 @@ describe('recorder SDK', () => {
 
     document.body.innerHTML = `
       <div id="app">
-        <button data-track="납부하기"><span>납부</span></button>
-        <input name="amount" aria-label="기부 금액" />
+        <button data-track="결제하기"><span>결제</span></button>
+        <input name="amount" aria-label="결제 금액" />
         <input name="password" type="password" aria-label="비밀번호" />
-        <select name="region" aria-label="지역"><option value="ha">하동군</option></select>
+        <select name="region" aria-label="배송지"><option value="seoul">서울</option></select>
       </div>`;
     const amount = document.querySelector('input[name="amount"]') as HTMLInputElement;
 
     now += 20;
-    (document.querySelector('[data-track="납부하기"] span') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    (document.querySelector('[data-track="결제하기"] span') as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
     now += 30;
     amount.value = '100000';
@@ -119,18 +119,18 @@ describe('recorder SDK', () => {
 
     now += 30;
     const region = document.querySelector('select[name="region"]') as HTMLSelectElement;
-    region.value = 'ha';
+    region.value = 'seoul';
     region.dispatchEvent(new Event('change', { bubbles: true }));
 
     const events = recorder.stop().events;
     const click = events.find((e) => e.type === 'click');
-    expect(click).toMatchObject({ type: 'click', label: '납부하기', t: 20 });
+    expect(click).toMatchObject({ type: 'click', label: '결제하기', t: 20 });
 
     const inputs = events.filter((e) => e.type === 'input');
     expect(inputs).toHaveLength(3);
-    expect(inputs[0]).toMatchObject({ field: 'amount', label: '기부 금액', value: '200000', sensitive: false });
+    expect(inputs[0]).toMatchObject({ field: 'amount', label: '결제 금액', value: '200000', sensitive: false });
     expect(inputs[1]).toMatchObject({ field: 'password', value: '[REDACTED]', sensitive: true });
-    expect(inputs[2]).toMatchObject({ field: 'region', label: '지역', value: 'ha', sensitive: false });
+    expect(inputs[2]).toMatchObject({ field: 'region', label: '배송지', value: 'seoul', sensitive: false });
   });
 
   it('console.error/warn 과 uncaught error·unhandledrejection 을 기록한다', () => {
@@ -148,7 +148,7 @@ describe('recorder SDK', () => {
     recorder.start();
 
     now = 10;
-    console.error('[donate] 확인 요청 실패', { status: 401 });
+    console.error('[checkout] 확인 요청 실패', { status: 401 });
     now = 20;
     console.warn('재시도합니다');
 
@@ -163,7 +163,7 @@ describe('recorder SDK', () => {
     const events: SessionEvent[] = recorder.stop().events;
     const consoleEvents = events.filter((e) => e.type === 'console');
     expect(consoleEvents).toHaveLength(2);
-    expect(consoleEvents[0]).toMatchObject({ level: 'error', message: '[donate] 확인 요청 실패 {"status":401}', t: 10 });
+    expect(consoleEvents[0]).toMatchObject({ level: 'error', message: '[checkout] 확인 요청 실패 {"status":401}', t: 10 });
     expect(consoleEvents[1]).toMatchObject({ level: 'warn', message: '재시도합니다' });
 
     const errorEvents = events.filter((e) => e.type === 'error');

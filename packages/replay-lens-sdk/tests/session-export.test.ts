@@ -46,7 +46,7 @@ describe('session export', () => {
 
   it('파일명은 앱 이름을 slug 로 바꿔 replaylens-session-<slug>.json 을 만든다', () => {
     expect(slugifyForFilename('My Shop!!')).toBe('my-shop');
-    expect(sessionFileName({ appName: '고향사랑 e음' })).toBe('replaylens-session-고향사랑-e음.json');
+    expect(sessionFileName({ appName: 'Checkout Payments' })).toBe('replaylens-session-checkout-payments.json');
     expect(slugifyForFilename('   ')).toBe('session');
   });
 

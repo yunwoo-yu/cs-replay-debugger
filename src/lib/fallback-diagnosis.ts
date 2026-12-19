@@ -225,7 +225,7 @@ function csCauseLine(presence: RulePresence, findings: Finding[]): string {
 function csImpactLine(presence: RulePresence, findings: Finding[]): string {
   const writeDuplicate = findings.some((finding) => finding.rule === 'duplicate_request' && finding.severity === 'critical');
   if (writeDuplicate) {
-    return '같은 요청이 두 번 처리되어 중복 결제·중복 납부가 생겼을 수 있으니, 서버 기준 처리 내역을 확인해 중복 건은 취소·환불을 안내해야 합니다.';
+    return '같은 요청이 두 번 처리되어 중복 결제가 생겼을 수 있으니, 서버 기준 처리 내역을 확인해 중복 건은 취소·환불을 안내해야 합니다.';
   }
   if (presence.has('state_mismatch')) {
     return '고객 화면에는 완료·실패가 실제와 다르게 보일 수 있으니, 서버에 기록된 실제 상태를 기준으로 안내하고 새로고침 후 재확인을 부탁하세요.';
@@ -502,7 +502,7 @@ function buildRecommendedActions(presence: RulePresence, findings: Finding[], by
       add(
         'P0',
         'cs',
-        '같은 요청이 실제로 두 번 처리됐는지 주문·납부 내역을 조회하고, 중복 건은 취소·환불을 안내',
+        '같은 요청이 실제로 두 번 처리됐는지 주문·결제 내역을 조회하고, 중복 건은 취소·환불을 안내',
         '중복 전송이 서버에서 모두 처리됐다면 고객 피해(이중 결제·이중 접수)가 발생할 수 있음',
       );
     } else {

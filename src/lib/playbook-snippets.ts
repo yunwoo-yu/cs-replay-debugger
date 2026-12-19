@@ -1,5 +1,5 @@
 // 이 파일은 시나리오별 수정 전/후 코드와 회귀 테스트 스니펫을 문자열로 보관한다.
-// DONATION/MULTITAB/CART 의 BEFORE 코드는 src/sandbox/SandboxRuntime.tsx 의 실제 핸들러 코드를 그대로 옮긴 것이며,
+// CHECKOUT/MULTITAB/CART 의 BEFORE 코드는 src/sandbox/SandboxRuntime.tsx 의 실제 핸들러 코드를 그대로 옮긴 것이며,
 // src/lib/__tests__/scenario-playbooks.test.ts 가 원본 파일에 같은 코드가 남아 있는지 검증한다.
 
 export const CART_AFTER = `export type ConfirmPaymentResult =
@@ -14,7 +14,7 @@ export async function confirmPaymentRequest(
   const res = await fetchImpl(\`\${CART_BASE}/api/payments/confirm\`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'idempotency-key': quoteId },
-    body: JSON.stringify({ quoteId, amount: 18400, method: 'card' }),
+    body: JSON.stringify({ quoteId, amount: 39000, method: 'card' }),
   });
   const data = (await res.json().catch(() => ({}))) as {
     order?: { totalAmount?: number };
@@ -23,7 +23,7 @@ export async function confirmPaymentRequest(
   if (!res.ok) {
     return { ok: false, status: res.status, message: data.message ?? \`confirm \${res.status}\` };
   }
-  return { ok: true, totalAmount: data.order?.totalAmount ?? 18400 };
+  return { ok: true, totalAmount: data.order?.totalAmount ?? 39000 };
 }
 
 const confirmPayment = async (quoteId: string) => {
@@ -73,7 +73,7 @@ export const CART_BEFORE = `  const confirmPayment = async (quoteId: string) => 
     const res = await fetch(\`\${CART_BASE}/api/payments/confirm\`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ quoteId, amount: 18400, method: 'card' }),
+      body: JSON.stringify({ quoteId, amount: 39000, method: 'card' }),
     });
     // (재현용 버그) 응답 성공 여부와 무관하게 완료 화면으로 전환한다.
     setScreen('done');
@@ -118,7 +118,7 @@ export const CART_BEFORE = `  const confirmPayment = async (quoteId: string) => 
     const res = await fetch(\`\${CART_BASE}/api/payments/confirm\`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ quoteId: 'Q-LIVE-041-R1', amount: 18400, method: 'card' }),
+      body: JSON.stringify({ quoteId: 'Q-LIVE-041-R1', amount: 39000, method: 'card' }),
     });
     if (!res.ok) console.error('[checkout] 재시도 실패', res.status);
   };`;
@@ -133,13 +133,13 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-describe('미리주문 마켓 결제 승인 회귀 테스트', () => {
+describe('Cart & Inventory 결제 승인 회귀 테스트', () => {
   it('409 재고 부족 응답은 성공으로 처리하지 않고 상태와 메시지를 반환한다', async () => {
     const fetchImpl = vi.fn(async () =>
       jsonResponse(409, {
         error: 'OUT_OF_STOCK',
         message: '재고가 부족합니다',
-        items: [{ name: '새송이버섯', available: 0 }],
+        items: [{ name: '노트북 파우치', available: 0 }],
       }),
     ) as unknown as typeof fetch;
 
@@ -150,13 +150,13 @@ describe('미리주문 마켓 결제 승인 회귀 테스트', () => {
 
   it('200 응답에 order 가 없어도 TypeError 없이 기본 금액으로 처리한다', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, {})) as unknown as typeof fetch;
-    await expect(confirmPaymentRequest('Q-LIVE-041-R1', fetchImpl)).resolves.toEqual({ ok: true, totalAmount: 18400 });
+    await expect(confirmPaymentRequest('Q-LIVE-041-R1', fetchImpl)).resolves.toEqual({ ok: true, totalAmount: 39000 });
   });
 
   it('승인 요청에 Idempotency-Key(quoteId)를 붙여 중복 승인을 막는다', async () => {
     const fetchImpl = vi.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
       expect((init?.headers as Record<string, string>)['idempotency-key']).toBe('Q-LIVE-041-R1');
-      return jsonResponse(200, { order: { totalAmount: 18400 } });
+      return jsonResponse(200, { order: { totalAmount: 39000 } });
     }) as unknown as typeof fetch;
 
     await confirmPaymentRequest('Q-LIVE-041-R1', fetchImpl);
@@ -164,38 +164,39 @@ describe('미리주문 마켓 결제 승인 회귀 테스트', () => {
   });
 });`;
 
-export const DONATION_AFTER = `export interface DonationReturnResult {
+
+export const CHECKOUT_AFTER = `export interface CheckoutReturnResult {
   paid: boolean;
   statusText: string;
   memo: string;
 }
 
 // 수정: 401이면 토큰을 한 번 갱신하고 재조회 결과(PAID)를 화면 상태로 반환한다.
-export async function confirmDonationAfterReturn(
+export async function confirmOrderAfterReturn(
   orderId: string,
   fetchImpl: typeof fetch = fetch,
-): Promise<DonationReturnResult> {
-  const confirm = await fetchImpl(\`\${DONATION_BASE}/api/donations/\${orderId}/confirm\`, {
+): Promise<CheckoutReturnResult> {
+  const confirm = await fetchImpl(\`\${CHECKOUT_BASE}/api/orders/\${orderId}/confirm\`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ orderId }),
   });
-  if (confirm.ok) return { paid: true, statusText: '납부 완료', memo: '반영됨' };
+  if (confirm.ok) return { paid: true, statusText: '결제 완료', memo: '반영됨' };
   if (confirm.status !== 401) return { paid: false, statusText: '완료 확인 중...', memo: '미반영' };
 
-  await fetchImpl(\`\${DONATION_BASE}/api/auth/refresh\`, {
+  await fetchImpl(\`\${CHECKOUT_BASE}/api/auth/refresh\`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ refreshToken: 'rt_live_9f3a2c' }),
   });
-  const retry = await fetchImpl(\`\${DONATION_BASE}/api/donations/\${orderId}/status\`);
+  const retry = await fetchImpl(\`\${CHECKOUT_BASE}/api/orders/\${orderId}/status\`);
   const data = retry.ok ? ((await retry.json()) as { status?: string }) : null;
-  if (data?.status === 'PAID') return { paid: true, statusText: '납부 완료', memo: '반영됨' };
+  if (data?.status === 'PAID') return { paid: true, statusText: '결제 완료', memo: '반영됨' };
   return { paid: false, statusText: '완료 확인 중...', memo: '미반영' };
 }
 
 // 수정: 응답 대기 중 연타·재시도가 겹치지 않도록 in-flight 잠금을 제공한다.
-export function createDonationRetryGuard() {
+export function createCheckoutRetryGuard() {
   let inFlight = false;
   return {
     get locked() {
@@ -215,24 +216,24 @@ export function createDonationRetryGuard() {
 }
 
 // 수정: 500 응답에 order 객체가 없어도 예외 없이 실패를 반환한다.
-export async function submitDonationRetry(
-  payload: { amount: number; region: string },
+export async function submitCheckoutRetry(
+  payload: { amount: number; destination: string },
   fetchImpl: typeof fetch = fetch,
 ): Promise<{ ok: boolean; orderId: string | null }> {
-  const res = await fetchImpl(\`\${DONATION_BASE}/api/donations\`, {
+  const res = await fetchImpl(\`\${CHECKOUT_BASE}/api/orders\`, {
     method: 'POST',
-    headers: { 'content-type': 'application/json', 'idempotency-key': \`donation-\${payload.amount}-\${payload.region}\` },
+    headers: { 'content-type': 'application/json', 'idempotency-key': \`order-\${payload.amount}-\${payload.destination}\` },
     body: JSON.stringify(payload),
   });
   const data = (await res.json().catch(() => ({}))) as { orderId?: string; amount?: number; message?: string };
   if (!res.ok || !data.orderId) {
-    console.error('[donate] 재시도 실패', { status: res.status, message: data.message });
+    console.error('[checkout] 재시도 실패', { status: res.status, message: data.message });
     return { ok: false, orderId: null };
   }
   return { ok: true, orderId: data.orderId };
 }
 
-const retryGuardRef = useRef(createDonationRetryGuard());
+const retryGuardRef = useRef(createCheckoutRetryGuard());
 
 const handleReturn = async () => {
   const id = orderId;
@@ -241,32 +242,32 @@ const handleReturn = async () => {
   setStatusText('완료 확인 중...');
   setMemo('미반영');
   setToast(null);
-  const result = await confirmDonationAfterReturn(id);
+  const result = await confirmOrderAfterReturn(id);
   setStatusText(result.statusText);
   setMemo(result.memo);
-  if (result.paid) setToast('납부가 완료되었습니다');
+  if (result.paid) setToast('결제가 완료되었습니다');
 };
 
 const handleRetry = async () => {
   await retryGuardRef.current.run(async () => {
     setStatusText('결제 진행 중...');
     setToast(null);
-    const result = await submitDonationRetry({ amount, region });
+    const result = await submitCheckoutRetry({ amount, destination });
     if (!result.ok || !result.orderId) {
-      setToast('납부 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.');
+      setToast('결제 요청에 실패했습니다. 잠시 후 다시 시도해 주세요.');
       return;
     }
     setOrderIds((prev) => [...prev, result.orderId as string]);
     setTotalAmount((prev) => prev + amount);
     setOrderId(result.orderId);
-    setStatusText('납부 완료');
+    setStatusText('결제 완료');
     setMemo('반영됨');
-    setToast('납부가 완료되었습니다');
+    setToast('결제가 완료되었습니다');
     setScreen('done');
   });
 };`;
 
-export const DONATION_BEFORE = `  const handleReturn = async () => {
+export const CHECKOUT_BEFORE = `  const handleReturn = async () => {
     const id = orderId;
     if (!id) return;
     setScreen('complete');
@@ -274,23 +275,23 @@ export const DONATION_BEFORE = `  const handleReturn = async () => {
     setMemo('미반영');
     setToast(null);
     try {
-      const confirm = await fetch(\`\${DONATION_BASE}/api/donations/\${id}/confirm\`, {
+      const confirm = await fetch(\`\${CHECKOUT_BASE}/api/orders/\${id}/confirm\`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ orderId: id }),
       });
       if (!confirm.ok) throw new Error(\`confirm \${confirm.status}\`);
-      setStatusText('납부 완료');
+      setStatusText('결제 완료');
       setMemo('반영됨');
     } catch {
-      console.error('[donate] 확인 요청 실패', { status: 401, code: 'TOKEN_EXPIRED' });
+      console.error('[checkout] 확인 요청 실패', { status: 401, code: 'TOKEN_EXPIRED' });
       setToast('인증이 만료되었습니다. 자동으로 다시 인증합니다...');
-      await fetch(\`\${DONATION_BASE}/api/auth/refresh\`, {
+      await fetch(\`\${CHECKOUT_BASE}/api/auth/refresh\`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ refreshToken: 'rt_live_9f3a2c' }),
       });
-      const retry = await fetch(\`\${DONATION_BASE}/api/donations/\${id}/status\`);
+      const retry = await fetch(\`\${CHECKOUT_BASE}/api/orders/\${id}/status\`);
       const data = (await retry.json()) as Record<string, unknown>;
       // (재현용 버그) 재시도 성공(200 PAID) 데이터를 받았지만 화면 상태(statusText/memo)를 갱신하지 않아
       // '완료 확인 중...' / '미반영'이 그대로 남는다.
@@ -302,10 +303,10 @@ export const DONATION_BEFORE = `  const handleReturn = async () => {
     // (재현용 버그) in-flight 잠금이 없어 버튼을 연달아 누르면 요청이 그대로 중복 전송된다.
     setStatusText('결제 진행 중...');
     setToast(null);
-    const res = await fetch(\`\${DONATION_BASE}/api/donations\`, {
+    const res = await fetch(\`\${CHECKOUT_BASE}/api/orders\`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ amount, region }),
+      body: JSON.stringify({ amount, destination }),
     });
     const data = (await res.json()) as { orderId?: string; amount?: number };
     if (!res.ok) {
@@ -317,14 +318,14 @@ export const DONATION_BEFORE = `  const handleReturn = async () => {
     setOrderIds((prev) => [...prev, data.orderId ?? 'UNKNOWN']);
     setTotalAmount((prev) => prev + (data.amount ?? 0));
     setOrderId(data.orderId ?? orderId);
-    setStatusText('납부 완료');
+    setStatusText('결제 완료');
     setMemo('반영됨');
-    setToast('납부가 완료되었습니다');
+    setToast('결제가 완료되었습니다');
     setScreen('done');
   };`;
 
-export const DONATION_TEST = `import { describe, expect, it, vi } from 'vitest';
-import { confirmDonationAfterReturn, createDonationRetryGuard, submitDonationRetry } from '../SandboxRuntime';
+export const CHECKOUT_TEST = `import { describe, expect, it, vi } from 'vitest';
+import { confirmOrderAfterReturn, createCheckoutRetryGuard, submitCheckoutRetry } from '../SandboxRuntime';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -333,7 +334,7 @@ function jsonResponse(status: number, body: unknown): Response {
   });
 }
 
-describe('고향사랑기부 외부 결제 복귀 회귀 테스트', () => {
+describe('Checkout Payment Gateway 결제 복귀 회귀 테스트', () => {
   it('복귀 확인이 401이면 토큰을 한 번 갱신하고 재조회 PAID 응답을 화면 상태에 반영한다', async () => {
     const calls: string[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
@@ -341,19 +342,19 @@ describe('고향사랑기부 외부 결제 복귀 회귀 테스트', () => {
       calls.push(url);
       if (url.endsWith('/confirm')) return jsonResponse(401, { error: 'TOKEN_EXPIRED' });
       if (url.endsWith('/api/auth/refresh')) return jsonResponse(200, { accessToken: 'renewed' });
-      if (url.endsWith('/status')) return jsonResponse(200, { status: 'PAID', amount: 100000 });
+      if (url.endsWith('/status')) return jsonResponse(200, { status: 'PAID', amount: 49000 });
       return jsonResponse(404, { error: 'NOT_FOUND' });
     }) as unknown as typeof fetch;
 
-    const result = await confirmDonationAfterReturn('DN-20261218-7781', fetchImpl);
+    const result = await confirmOrderAfterReturn('ORD-20261218-7781', fetchImpl);
 
-    expect(result).toEqual({ paid: true, statusText: '납부 완료', memo: '반영됨' });
+    expect(result).toEqual({ paid: true, statusText: '결제 완료', memo: '반영됨' });
     expect(calls.filter((url) => url.endsWith('/api/auth/refresh'))).toHaveLength(1);
     expect(calls.filter((url) => url.endsWith('/status'))).toHaveLength(1);
   });
 
-  it('응답을 기다리는 동안 "납부 다시 시도"를 두 번 눌러도 요청은 한 번만 실행된다', async () => {
-    const guard = createDonationRetryGuard();
+  it('응답을 기다리는 동안 "결제 다시 시도"를 두 번 눌러도 요청은 한 번만 실행된다', async () => {
+    const guard = createCheckoutRetryGuard();
     let release: () => void = () => {};
     const task = vi.fn(() => new Promise<void>((resolve) => { release = resolve; }));
 
@@ -367,14 +368,15 @@ describe('고향사랑기부 외부 결제 복귀 회귀 테스트', () => {
 
   it('500 응답에 order 객체가 없어도 예외 없이 실패 상태로 반환한다', async () => {
     const fetchImpl = vi.fn(async () =>
-      jsonResponse(500, { error: 'DB_UNIQUE_VIOLATION', message: '중복 납부 등록 제약 위반' }),
+      jsonResponse(500, { error: 'DB_UNIQUE_VIOLATION', message: '중복 주문 등록 제약 위반' }),
     ) as unknown as typeof fetch;
-    await expect(submitDonationRetry({ amount: 100000, region: '경남 하동군' }, fetchImpl)).resolves.toEqual({
+    await expect(submitCheckoutRetry({ amount: 49000, destination: '서울 강남구' }, fetchImpl)).resolves.toEqual({
       ok: false,
       orderId: null,
     });
   });
 });`;
+
 
 export const GEN_4XX_AFTER = `export type CheckoutOutcome =
   | { ok: true; totalAmount: number }
@@ -668,8 +670,8 @@ describe("실패 응답 필드 방어 회귀 테스트 — __ENDPOINT__", () => 
   });
 
   it("정상 응답에서는 orderId 를 반환한다", async () => {
-    const res = new Response(JSON.stringify({ order: { orderId: "DN-1" } }), { status: 200 });
-    await expect(readOrderId(res)).resolves.toBe("DN-1");
+    const res = new Response(JSON.stringify({ order: { orderId: "ORD-1" } }), { status: 200 });
+    await expect(readOrderId(res)).resolves.toBe("ORD-1");
   });
 });`;
 
@@ -749,7 +751,7 @@ describe("서버 응답-화면 상태 불일치 회귀 테스트 — __ENDPOINT_
   });
 });`;
 
-export const IDENTITY_AFTER = `const POLL_INTERVAL_MS = 1500;
+export const OAUTH_AFTER = `const POLL_INTERVAL_MS = 1500;
 const MAX_POLL_ATTEMPTS = 3;
 
 export interface PollDeps {
@@ -757,7 +759,7 @@ export interface PollDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-export async function pollSignupSession(
+export async function pollLoginSession(
   requestId: string,
   onState: (state: string) => void,
   deps: PollDeps = {},
@@ -766,11 +768,11 @@ export async function pollSignupSession(
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
 
   for (let attempt = 0; attempt < MAX_POLL_ATTEMPTS; attempt += 1) {
-    const res = await fetchImpl(\`https://signup.example/api/signup/session?requestId=\${encodeURIComponent(requestId)}\`);
+    const res = await fetchImpl(\`https://auth.example/api/login/session?requestId=\${encodeURIComponent(requestId)}\`);
     if (res.status === 504 || res.status === 408) {
       // 수정: 게이트웨이 타임아웃은 무한 대기·폴링 대신 즉시 사용자 안내와 수동 재확인으로 전환한다.
       onState('확인 지연 — 잠시 후 다시 확인해 주세요');
-      throw new Error('signup session timeout');
+      throw new Error('login session timeout');
     }
     const payload = (await res.json().catch(() => ({}))) as {
       state?: string;
@@ -780,35 +782,35 @@ export async function pollSignupSession(
     const nextRequestId = payload.result?.requestId ?? requestId;
     const state = payload.state ?? 'PENDING';
     if (res.ok && state === 'ACTIVE') {
-      onState('가입 완료');
+      onState('로그인 완료');
       return { requestId: nextRequestId, state };
     }
     if (attempt < MAX_POLL_ATTEMPTS - 1) await sleep(POLL_INTERVAL_MS);
   }
-  onState('가입 처리 지연 — 고객센터에 문의해 주세요');
-  throw new Error('signup session pending');
+  onState('로그인 처리 지연 — 고객센터에 문의해 주세요');
+  throw new Error('login session pending');
 }
 
-export async function requestIdentityCode(
-  phone: string,
+export async function startOAuthSession(
+  provider: string,
   deps: { fetchImpl?: typeof fetch } = {},
 ): Promise<string> {
   const fetchImpl = deps.fetchImpl ?? fetch;
-  const res = await fetchImpl('https://signup.example/api/identity/requests', {
+  const res = await fetchImpl('https://auth.example/api/oauth/session', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ phone, purpose: 'signup' }),
+    body: JSON.stringify({ provider, purpose: 'login' }),
   });
-  if (!res.ok) throw new Error(\`identity request failed: \${res.status}\`);
+  if (!res.ok) throw new Error(\`oauth request failed: \${res.status}\`);
   const data = (await res.json().catch(() => ({}))) as { requestId?: string };
-  if (!data.requestId) throw new Error('invalid identity response: requestId missing');
+  if (!data.requestId) throw new Error('invalid oauth response: requestId missing');
   return data.requestId;
 }`;
 
-export const IDENTITY_BEFORE = `// 본인인증 클라이언트 — 사전 세션 ⑤에서 관찰된 흐름을 옮긴 참고 핸들러
-export async function pollSignupSession(requestId: string, onState: (state: string) => void) {
+export const OAUTH_BEFORE = `// OAuth 콜백 클라이언트 — 사전 세션 ⑤에서 관찰된 흐름을 옮긴 참고 핸들러
+export async function pollLoginSession(requestId: string, onState: (state: string) => void) {
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    const res = await fetch(\`https://signup.example/api/signup/session?requestId=\${requestId}\`);
+    const res = await fetch(\`https://auth.example/api/login/session?requestId=\${requestId}\`);
     const data = (await res.json()) as { state?: string; result?: { requestId: string } };
     // (재현용 버그) 202 PENDING·504 오류를 구분하지 않고 같은 간격으로 계속 폴링한다.
     if (data.state === 'PENDING') {
@@ -817,25 +819,25 @@ export async function pollSignupSession(requestId: string, onState: (state: stri
     }
     // (재현용 버그) 응답에 result 가 없으면(504·오류 본문) 방어 없이 읽어 TypeError → Unhandled Rejection.
     const activeRequestId = data.result!.requestId;
-    onState('가입 완료');
+    onState('로그인 완료');
     return activeRequestId;
   }
-  throw new Error('signup session pending');
+  throw new Error('login session pending');
 }
 
-export async function requestIdentityCode(phone: string) {
+export async function startOAuthSession(provider: string) {
   // (재현용 버그) '인증 다시 시도'를 누를 때마다 새 요청을 만들고 응답에 requestId 가 없어도 그대로 돌려준다.
-  const res = await fetch('https://signup.example/api/identity/requests', {
+  const res = await fetch('https://auth.example/api/oauth/session', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ phone, purpose: 'signup' }),
+    body: JSON.stringify({ provider, purpose: 'login' }),
   });
   const data = (await res.json()) as { requestId?: string };
   return data.requestId as string;
 }`;
 
-export const IDENTITY_TEST = `import { describe, expect, it, vi } from 'vitest';
-import { pollSignupSession, requestIdentityCode } from '../session';
+export const OAUTH_TEST = `import { describe, expect, it, vi } from 'vitest';
+import { pollLoginSession, startOAuthSession } from '../oauth';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -846,12 +848,12 @@ function jsonResponse(status: number, body: unknown): Response {
 
 const noDelay = async () => {};
 
-describe('본인인증 폴링·콜백 누락 회귀 테스트', () => {
-  it('가입 세션 확인이 504를 반환하면 무한 폴링하지 않고 즉시 타임아웃 오류로 전환한다', async () => {
+describe('OAuth 콜백 폴링·누락 회귀 테스트', () => {
+  it('로그인 세션 확인이 504를 반환하면 무한 폴링하지 않고 즉시 타임아웃 오류로 전환한다', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(504, { error: 'GATEWAY_TIMEOUT' })) as unknown as typeof fetch;
     const states: string[] = [];
     await expect(
-      pollSignupSession('IDV-55021', (state) => states.push(state), { fetchImpl, sleep: noDelay }),
+      pollLoginSession('OAUTH-55021', (state) => states.push(state), { fetchImpl, sleep: noDelay }),
     ).rejects.toThrow('timeout');
     expect(fetchImpl).toHaveBeenCalledTimes(1);
     expect(states.at(-1)).toContain('다시 확인');
@@ -860,7 +862,7 @@ describe('본인인증 폴링·콜백 누락 회귀 테스트', () => {
   it('202 PENDING 이 계속되면 최대 3회까지만 확인하고 사용자 안내와 함께 끝낸다', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(202, { state: 'PENDING' })) as unknown as typeof fetch;
     await expect(
-      pollSignupSession('IDV-55021', () => {}, { fetchImpl, sleep: noDelay }),
+      pollLoginSession('OAUTH-55021', () => {}, { fetchImpl, sleep: noDelay }),
     ).rejects.toThrow('pending');
     expect(fetchImpl).toHaveBeenCalledTimes(3);
   });
@@ -868,24 +870,25 @@ describe('본인인증 폴링·콜백 누락 회귀 테스트', () => {
   it('응답에 state·result 가 없어도 TypeError 없이 PENDING 으로 처리한다', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, {})) as unknown as typeof fetch;
     await expect(
-      pollSignupSession('IDV-55021', () => {}, { fetchImpl, sleep: noDelay }),
+      pollLoginSession('OAUTH-55021', () => {}, { fetchImpl, sleep: noDelay }),
     ).rejects.toThrow('pending');
   });
 
-  it('인증 요청 응답에 requestId 가 없으면 명확한 오류를 던진다', async () => {
+  it('OAuth 요청 응답에 requestId 가 없으면 명확한 오류를 던진다', async () => {
     const fetchImpl = vi.fn(async () => jsonResponse(200, { expiresIn: 180 })) as unknown as typeof fetch;
-    await expect(requestIdentityCode('010-0000-0000', { fetchImpl })).rejects.toThrow('requestId');
+    await expect(startOAuthSession('google', { fetchImpl })).rejects.toThrow('requestId');
   });
 });`;
+
 
 export const MULTITAB_AFTER = `export type ApproveResult = { ok: true } | { ok: false; status: number; message: string };
 
 // 수정: 승인 실패를 성공으로 표시하지 않도록 응답 상태를 그대로 돌려준다.
-export async function approveCampaign(campaignId: string, fetchImpl: typeof fetch = fetch): Promise<ApproveResult> {
-  const res = await fetchImpl(\`\${ADMIN_BASE}/api/campaigns/\${campaignId}/approve\`, {
+export async function approveOrder(orderId: string, fetchImpl: typeof fetch = fetch): Promise<ApproveResult> {
+  const res = await fetchImpl(\`\${ADMIN_BASE}/api/orders/\${orderId}/approve\`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ campaignId, action: 'APPROVE' }),
+    body: JSON.stringify({ orderId, action: 'APPROVE' }),
   });
   if (res.ok) return { ok: true };
   const body = (await res.json().catch(() => ({}))) as { message?: string };
@@ -901,7 +904,7 @@ export function readUserRole(payload: unknown): string | null {
 // 수정: 다른 탭의 로그인으로 세션이 바뀐 사실을 같은 브라우저의 모든 탭에 알린다.
 export function notifySessionInvalid(): void {
   try {
-    localStorage.setItem('wello:session-invalid', String(Date.now()));
+    localStorage.setItem('console:session-invalid', String(Date.now()));
   } catch {
     /* 저장소가 막힌 환경 */
   }
@@ -911,7 +914,7 @@ const approve = async () => {
   if (approving) return;
   setApproving(true);
   try {
-    const result = await approveCampaign('1042');
+    const result = await approveOrder('1042');
     if (!result.ok) {
       // 수정: 실패 경로에서는 절대 '승인 완료'로 바꾸지 않고 실패 상태를 표시한다.
       setProcessed('승인 실패');
@@ -926,9 +929,9 @@ const approve = async () => {
     // 수정: 세션 확인은 한 번만 호출하고 응답에 user 가 없어도 예외를 내지 않는다.
     const me = await fetch(\`\${ADMIN_BASE}/api/me\`);
     const role = readUserRole(await me.json().catch(() => null));
-    if (role !== 'wellobiz_admin') {
+    if (role !== 'order_admin') {
       setProcessed('승인 실패');
-      setBizAccount('알 수 없음 (세션 만료)');
+      setSignedAccount('알 수 없음 (세션 만료)');
       return;
     }
     setProcessed('승인 완료');
@@ -941,10 +944,10 @@ export const MULTITAB_BEFORE = `  const approve = async () => {
     if (approving) return;
     setApproving(true);
     try {
-      const res = await fetch(\`\${ADMIN_BASE}/api/campaigns/1042/approve\`, {
+      const res = await fetch(\`\${ADMIN_BASE}/api/orders/1042/approve\`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ campaignId: '1042', action: 'APPROVE' }),
+        body: JSON.stringify({ orderId: '1042', action: 'APPROVE' }),
       });
       if (!res.ok) throw new Error(\`approve \${res.status}\`);
       setProcessed('승인 완료');
@@ -952,21 +955,21 @@ export const MULTITAB_BEFORE = `  const approve = async () => {
       console.error('[approve] 실패: 401 SESSION_INVALID');
       // (재현용 버그) 실패 경로에서도 finally 처럼 완료 상태를 화면에 기록한다.
       setProcessed('승인 완료');
-      setBizAccount('김비즈 (세션 만료)');
+      setSignedAccount('운영자 A (세션 만료)');
       setToast('세션이 만료되었습니다. 다시 로그인해 주세요.');
       // 세션 확인을 두 번 연달아 호출하고, 401 응답의 user.role 을 방어 없이 읽는다
       await fetch(\`\${ADMIN_BASE}/api/me\`);
       const me = await fetch(\`\${ADMIN_BASE}/api/me\`);
       const data = (await me.json()) as { user?: { role?: string } };
       const role = (data.user as { role: string }).role; // TypeError → unhandled rejection
-      setProcessed(role === 'wellobiz_admin' ? '승인 완료' : '승인 실패');
+      setProcessed(role === 'order_admin' ? '승인 완료' : '승인 실패');
     } finally {
       setApproving(false);
     }
   };`;
 
 export const MULTITAB_TEST = `import { describe, expect, it, vi } from 'vitest';
-import { approveCampaign, readUserRole } from '../SandboxRuntime';
+import { approveOrder, readUserRole } from '../SandboxRuntime';
 
 function jsonResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
@@ -984,7 +987,7 @@ describe('멀티탭 어드민 승인 회귀 테스트', () => {
       }),
     ) as unknown as typeof fetch;
 
-    const result = await approveCampaign('1042', fetchImpl);
+    const result = await approveOrder('1042', fetchImpl);
 
     expect(result).toMatchObject({ ok: false, status: 401 });
     if (!result.ok) expect(result.message).toContain('다른 탭');
@@ -992,15 +995,16 @@ describe('멀티탭 어드민 승인 회귀 테스트', () => {
   });
 
   it('승인이 200이면 성공으로 처리한다', async () => {
-    const fetchImpl = vi.fn(async () => jsonResponse(200, { campaignId: '1042', status: 'APPROVED' })) as unknown as typeof fetch;
-    await expect(approveCampaign('1042', fetchImpl)).resolves.toEqual({ ok: true });
+    const fetchImpl = vi.fn(async () => jsonResponse(200, { orderId: '1042', status: 'APPROVED' })) as unknown as typeof fetch;
+    await expect(approveOrder('1042', fetchImpl)).resolves.toEqual({ ok: true });
   });
 
   it('401 본문에 user 객체가 없어도 role 을 읽다가 TypeError 가 나지 않는다', () => {
     expect(readUserRole({ error: 'SESSION_INVALID' })).toBeNull();
-    expect(readUserRole({ user: { role: 'wellobiz_admin' } })).toBe('wellobiz_admin');
+    expect(readUserRole({ user: { role: 'order_admin' } })).toBe('order_admin');
   });
 });`;
+
 
 export const SUBSCRIPTION_AFTER = `const RENEW_DELAYS_MS = [150, 250, 900];
 

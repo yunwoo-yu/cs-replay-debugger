@@ -16,7 +16,7 @@ import { diagnosisCoreSchema } from '../../lib/types.ts';
 import { prerecordedSessions } from '../../data/sessions.ts';
 import type { DiagnosisCore, DiagnoseSuccessResponse, Session } from '../../lib/types.ts';
 
-const donation = prerecordedSessions[0] as Session;
+const checkout = prerecordedSessions[0] as Session;
 
 function validGeminiDiagnosis(overrides: Partial<DiagnosisCore> = {}): DiagnosisCore {
   return {
@@ -25,7 +25,7 @@ function validGeminiDiagnosis(overrides: Partial<DiagnosisCore> = {}): Diagnosis
     csSummary: [
       '고객이 "결제 완료"를 누른 뒤 돌아왔지만 화면에 "완료 확인 중"이 계속 표시됐습니다.',
       '외부 결제창에 있는 동안 로그인이 만료(401)됐고, 서버에는 이미 완료로 저장돼 있었는데 화면이 반영하지 못했습니다.',
-      '다시 누르는 사이 같은 납부가 두 번 접수될 수 있어 중복 결제 여부를 확인하고 취소·환불을 안내해야 합니다.',
+      '다시 누르는 사이 같은 결제가 두 번 접수될 수 있어 중복 결제 여부를 확인하고 취소·환불을 안내해야 합니다.',
     ],
     rootCause: {
       title: '토큰 만료 상태에서 확인 요청이 실행됨',
@@ -35,9 +35,9 @@ function validGeminiDiagnosis(overrides: Partial<DiagnosisCore> = {}): Diagnosis
     },
     developer: {
       reproductionSteps: [
-        '[0:04.2] "납부하기" 클릭',
-        '[0:13.2] POST /api/donations/:id/confirm → 401 (120ms)',
-        '[0:21.0] "납부하기" 재클릭 후 POST /api/donations 2회 전송',
+        '[0:04.2] "결제하기" 클릭',
+        '[0:13.2] POST /api/orders/:id/confirm → 401 (120ms)',
+        '[0:21.0] "결제하기" 재클릭 후 POST /api/orders 2회 전송',
       ],
       suspectedCauses: [
         {
@@ -50,7 +50,7 @@ function validGeminiDiagnosis(overrides: Partial<DiagnosisCore> = {}): Diagnosis
     },
     recommendedActions: [
       { priority: 'P0', audience: 'dev', action: '복귀 시 토큰 갱신 완료 후 확인 API 호출', rationale: '401 확인 요청' },
-      { priority: 'P0', audience: 'cs', action: '중복 납부 2건 확인 후 1건 취소 안내', rationale: '재시도 중복' },
+      { priority: 'P0', audience: 'cs', action: '중복 결제 2건 확인 후 1건 취소 안내', rationale: '재시도 중복' },
     ],
     timelineHighlights: [{ eventId: 'ev-14', t: 13150, label: '401 확인 요청', why: '토큰 만료' }],
     fixPatch: {
@@ -58,25 +58,25 @@ function validGeminiDiagnosis(overrides: Partial<DiagnosisCore> = {}): Diagnosis
       filePath: 'src/sandbox/SandboxRuntime.tsx',
       reason: '401 확인 요청 뒤 토큰 갱신·재조회로 받은 PAID 응답을 화면 상태에 반영합니다.',
       before: 'const data = await retry.json();\nsetLastSync(data);',
-      after: 'const data = await retry.json();\nsetStatusText("납부 완료");\nsetMemo("반영됨");\nsetLastSync(data);',
-      diff: '--- a/src/sandbox/SandboxRuntime.tsx\n+++ b/src/sandbox/SandboxRuntime.tsx\n@@ -1,2 +1,4 @@\n const data = await retry.json();\n-setLastSync(data);\n+setStatusText("납부 완료");\n+setMemo("반영됨");\n+setLastSync(data);',
+      after: 'const data = await retry.json();\nsetStatusText("결제 완료");\nsetMemo("반영됨");\nsetLastSync(data);',
+      diff: '--- a/src/sandbox/SandboxRuntime.tsx\n+++ b/src/sandbox/SandboxRuntime.tsx\n@@ -1,2 +1,4 @@\n const data = await retry.json();\n-setLastSync(data);\n+setStatusText("결제 완료");\n+setMemo("반영됨");\n+setLastSync(data);',
       relatedEventIds: ['ev-14', 'ev-18'],
     },
     regressionTest: {
       framework: 'vitest',
       title: '토큰 만료 복귀 회귀 테스트',
-      filePath: 'src/sandbox/__tests__/donation-return.test.tsx',
+      filePath: 'src/sandbox/__tests__/checkout-return.test.tsx',
       summary: '401 후 토큰 갱신 1회와 PAID 상태 반영을 검증합니다.',
       code: "import { describe, it, expect } from 'vitest';\ndescribe('회귀', () => { it('통과', () => { expect(1).toBe(1); }); });",
       relatedEventIds: ['ev-14'],
     },
     issueDraft: {
-      title: '[결제·납부] 토큰 만료 후 완료 미반영',
+      title: '[결제·PG] 토큰 만료 후 완료 미반영',
       body: '## 요약\n401 만료 후 완료 확인이 반영되지 않았습니다.',
       labels: ['bug', 'auth'],
     },
     csReply: {
-      subject: '고향사랑e음 문의 확인 결과 안내',
+      subject: 'Checkout Payment Gateway 문의 확인 결과 안내',
       body: '안녕하세요, 고객님. 확인된 내용을 안내드립니다.',
     },
     ...overrides,
@@ -93,7 +93,7 @@ function geminiOk(diagnosis: DiagnosisCore) {
 
 describe('Gemini 진단 핸들러 — 키 없음/폴백', () => {
   it('API 키가 없으면 결정론적 폴백 진단을 돌려준다', async () => {
-    const result = await handleDiagnose({ session: donation }, { apiKey: null });
+    const result = await handleDiagnose({ session: checkout }, { apiKey: null });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     const success = result as DiagnoseSuccessResponse;
@@ -101,9 +101,9 @@ describe('Gemini 진단 핸들러 — 키 없음/폴백', () => {
     expect(success.model).toBeNull();
     expect(success.fallbackReason).toBe('no_api_key');
     expect(success.warning).toContain('결정론적 진단');
-    expect(success.findings).toEqual(detectFindings(donation));
+    expect(success.findings).toEqual(detectFindings(checkout));
     expect(success.findings).toHaveLength(7);
-    expect(success.diagnosis).toEqual(buildFallbackDiagnosis(donation, detectFindings(donation)));
+    expect(success.diagnosis).toEqual(buildFallbackDiagnosis(checkout, detectFindings(checkout)));
     expect(diagnosisCoreSchema.safeParse(success.diagnosis).success).toBe(true);
   });
 
@@ -111,7 +111,7 @@ describe('Gemini 진단 핸들러 — 키 없음/폴백', () => {
     const bad = await handleDiagnose({ nothing: true });
     expect(bad).toMatchObject({ ok: false, error: 'invalid_request' });
 
-    const empty = await handleDiagnose({ session: { ...donation, events: [] } });
+    const empty = await handleDiagnose({ session: { ...checkout, events: [] } });
     expect(empty).toMatchObject({ ok: false, error: 'empty_session' });
   });
 
@@ -140,7 +140,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     });
     const fetchImpl = vi.fn(async () => geminiOk(diagnosis));
 
-    const result = await handleDiagnose({ session: donation }, { apiKey: 'test-key', fetchImpl: fetchImpl as unknown as typeof fetch });
+    const result = await handleDiagnose({ session: checkout }, { apiKey: 'test-key', fetchImpl: fetchImpl as unknown as typeof fetch });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.source).toBe('gemini');
@@ -151,7 +151,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     expect(result.diagnosis.timelineHighlights.map((h) => h.eventId)).toEqual(['ev-14']);
     expect(result.diagnosis.timelineHighlights[0]?.t).toBe(13100);
     expect(result.diagnosis.rootCause.primaryEventId).not.toBe('ev-999');
-    expect(donation.events.some((event) => event.id === result.diagnosis.rootCause.primaryEventId)).toBe(true);
+    expect(checkout.events.some((event) => event.id === result.diagnosis.rootCause.primaryEventId)).toBe(true);
 
     // 요청 확인: URL·헤더·구조화 출력 설정
     expect(fetchImpl).toHaveBeenCalledTimes(1);
@@ -161,7 +161,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     const body = JSON.parse(String(init.body));
     expect(body.generationConfig.responseMimeType).toBe('application/json');
     expect(body.generationConfig.responseSchema).toEqual(GEMINI_RESPONSE_SCHEMA);
-    expect(body.contents[0].parts[0].text).toContain(donation.title);
+    expect(body.contents[0].parts[0].text).toContain(checkout.title);
     expect(body.contents[0].parts[0].text).toContain('규칙 엔진 탐지 신호');
   });
 
@@ -170,7 +170,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     diagnosis.csSummary = [...diagnosis.csSummary, '네 번째 줄'];
     expect(parseDiagnosisCandidate(diagnosis)?.csSummary).toHaveLength(3);
     const result = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: (async () => geminiOk(diagnosis)) as unknown as typeof fetch },
     );
     expect(result.ok && result.source).toBe('gemini');
@@ -180,7 +180,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     const diagnosis = validGeminiDiagnosis();
     diagnosis.csSummary = diagnosis.csSummary.slice(0, 2);
     const result = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: (async () => geminiOk(diagnosis)) as unknown as typeof fetch },
     );
     expect(result.ok).toBe(true);
@@ -188,7 +188,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     expect(result.source).toBe('fallback');
     expect(result.fallbackReason).toBe('gemini_schema_mismatch');
     expect(result.warning).toContain('스키마');
-    expect(result.diagnosis).toEqual(buildFallbackDiagnosis(donation, detectFindings(donation)));
+    expect(result.diagnosis).toEqual(buildFallbackDiagnosis(checkout, detectFindings(checkout)));
   });
 
   it('JSON 이 아닌 텍스트·빈 응답·HTTP 오류·네트워크 예외를 모두 폴백으로 처리한다', async () => {
@@ -196,19 +196,19 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
       (async () => response as Response) as unknown as typeof fetch;
 
     const invalidJson = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: makeFetch({ ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text: '진단 결과입니다' }] } }] }) }) },
     );
     expect(invalidJson.ok && invalidJson.fallbackReason).toBe('gemini_invalid_json');
 
     const empty = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: makeFetch({ ok: true, status: 200, json: async () => ({ candidates: [] }) }) },
     );
     expect(empty.ok && empty.fallbackReason).toBe('gemini_empty_response');
 
     const rateLimited = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: makeFetch({ ok: false, status: 429 }) },
     );
     expect(rateLimited.ok).toBe(true);
@@ -218,13 +218,13 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     }
 
     const unauthorized = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: makeFetch({ ok: false, status: 403 }) },
     );
     expect(unauthorized.ok && unauthorized.fallbackReason).toBe('gemini_http_403');
 
     const networkError = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       {
         apiKey: 'k',
         fetchImpl: (async () => {
@@ -235,7 +235,7 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
     expect(networkError.ok && networkError.fallbackReason).toBe('gemini_network_error');
 
     const timeout = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       {
         apiKey: 'k',
         fetchImpl: (async () => {
@@ -266,13 +266,13 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
   });
 
   it('프롬프트와 요청 본문은 세션·탐지 신호를 압축해 담는다', () => {
-    const findings = detectFindings(donation);
-    const prompt = buildDiagnosisUserPrompt(donation, findings);
+    const findings = detectFindings(checkout);
+    const prompt = buildDiagnosisUserPrompt(checkout, findings);
     expect(prompt).toContain('규칙 엔진 탐지 신호 7건');
     expect(prompt).toContain('ev-14');
     expect(prompt).toContain('\n- ev-');
     expect(prompt.length).toBeLessThan(30_000);
-    const body = buildGeminiRequestBody(donation, findings);
+    const body = buildGeminiRequestBody(checkout, findings);
     expect(body.systemInstruction.parts[0]?.text).toContain('csSummary는 정확히 3개의 문자열');
     expect(body.generationConfig.temperature).toBe(0.2);
   });
@@ -280,8 +280,8 @@ describe('Gemini 진단 핸들러 — 구조화 출력', () => {
 
 describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', () => {
   it('프롬프트에 시나리오의 실제 핸들러 코드 컨텍스트가 포함된다', () => {
-    const findings = detectFindings(donation);
-    const prompt = buildDiagnosisUserPrompt(donation, findings);
+    const findings = detectFindings(checkout);
+    const prompt = buildDiagnosisUserPrompt(checkout, findings);
     expect(prompt).toContain('[관련 클라이언트/핸들러 코드 컨텍스트');
     expect(prompt).toContain('src/sandbox/SandboxRuntime.tsx');
     expect(prompt).toContain('handleReturn');
@@ -289,14 +289,14 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
 
     // 시나리오가 없는 외부 로그 임포트에는 코드 컨텍스트를 붙이지 않는다
     const genericSession: Session = {
-      ...donation,
+      ...checkout,
       id: 'imported-log',
       title: '외부 로그 — log.json',
       appName: '외부 서비스 로그',
       scenario: '업로드한 외부 로그',
       tags: ['imported'],
       env: { url: '/', source: 'imported' },
-      events: donation.events.map((event) =>
+      events: checkout.events.map((event) =>
         event.type === 'network' ? { ...event, url: new URL(event.url).pathname } : event,
       ),
     };
@@ -306,7 +306,7 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
   });
 
   it('시스템 프롬프트와 응답 스키마에 실무 산출물 항목이 들어 있다', () => {
-    const body = buildGeminiRequestBody(donation, detectFindings(donation));
+    const body = buildGeminiRequestBody(checkout, detectFindings(checkout));
     const prompt = body.systemInstruction.parts[0]?.text ?? '';
     for (const token of ['fixPatch', 'regressionTest', 'issueDraft', 'csReply', 'before', 'after']) {
       expect(prompt).toContain(token);
@@ -319,13 +319,13 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
     const diagnosis = validGeminiDiagnosis();
     diagnosis.fixPatch.diff = '모델이 지어낸 diff';
     const result = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: (async () => geminiOk(diagnosis)) as unknown as typeof fetch },
     );
     expect(result.ok && result.source).toBe('gemini');
     if (!result.ok) return;
     expect(result.diagnosis.fixPatch.diff).toContain('--- a/src/sandbox/SandboxRuntime.tsx');
-    expect(result.diagnosis.fixPatch.diff).toContain('+setStatusText("납부 완료");');
+    expect(result.diagnosis.fixPatch.diff).toContain('+setStatusText("결제 완료");');
     expect(result.diagnosis.fixPatch.diff).not.toBe('모델이 지어낸 diff');
   });
 
@@ -336,7 +336,7 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
       regressionTest: { ...base.regressionTest, relatedEventIds: ['ev-14', 'ev-404'] },
     });
     const result = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: (async () => geminiOk(diagnosis)) as unknown as typeof fetch },
     );
     expect(result.ok && result.source).toBe('gemini');
@@ -350,7 +350,7 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
     // @ts-expect-error 필수 산출물 누락을 일부러 만든다
     delete broken.issueDraft;
     const result1 = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: (async () => geminiOk(broken)) as unknown as typeof fetch },
     );
     expect(result1.ok).toBe(true);
@@ -358,7 +358,7 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
     expect(result1.source).toBe('fallback');
     expect(result1.fallbackReason).toBe('gemini_schema_mismatch');
     expect(result1.diagnosis.fixPatch.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
-    expect(result1.diagnosis.regressionTest.code).toContain('confirmDonationAfterReturn');
+    expect(result1.diagnosis.regressionTest.code).toContain('confirmOrderAfterReturn');
     expect(result1.diagnosis.issueDraft.body).toContain('## 요약');
     expect(result1.diagnosis.csReply.body).toContain('고객님');
 
@@ -366,7 +366,7 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
     identical.fixPatch.before = 'const same = true;';
     identical.fixPatch.after = 'const same = true;';
     const result2 = await handleDiagnose(
-      { session: donation },
+      { session: checkout },
       { apiKey: 'k', fetchImpl: (async () => geminiOk(identical)) as unknown as typeof fetch },
     );
     expect(result2.ok && result2.source).toBe('fallback');
@@ -374,13 +374,13 @@ describe('실무 산출물 생성 — 코드 컨텍스트·grounding·폴백', (
   });
 
   it('API 키가 없을 때의 폴백 산출물이 시나리오 플레이북과 일치한다', async () => {
-    const result = await handleDiagnose({ session: donation }, { apiKey: null });
+    const result = await handleDiagnose({ session: checkout }, { apiKey: null });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.diagnosis.fixPatch.after).toContain('confirmDonationAfterReturn');
+    expect(result.diagnosis.fixPatch.after).toContain('confirmOrderAfterReturn');
     expect(result.diagnosis.fixPatch.diff).toContain('--- a/src/sandbox/SandboxRuntime.tsx');
     expect(result.diagnosis.regressionTest.code).toContain("from 'vitest'");
-    expect(result.diagnosis.issueDraft.title).toContain('[결제·납부]');
+    expect(result.diagnosis.issueDraft.title).toContain('[결제·PG]');
     expect(result.diagnosis.csReply.body).toContain('안녕하세요, 고객님.');
   });
 
@@ -399,14 +399,14 @@ describe('진단 클라이언트 (브라우저)', () => {
       source: 'gemini',
       model: 'gemini-2.5-flash',
       diagnosis: validGeminiDiagnosis(),
-      findings: detectFindings(donation),
+      findings: detectFindings(checkout),
     };
     const fetchImpl = (async () =>
       new Response(JSON.stringify(serverResult), {
         status: 200,
         headers: { 'content-type': 'application/json' },
       })) as unknown as typeof fetch;
-    const outcome = await requestDiagnosis(donation, fetchImpl);
+    const outcome = await requestDiagnosis(checkout, fetchImpl);
     expect(outcome.source).toBe('gemini');
     expect(outcome.localFallbackReason).toBeUndefined();
   });
@@ -415,13 +415,13 @@ describe('진단 클라이언트 (브라우저)', () => {
     const offline = (async () => {
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
-    const fallback1 = await requestDiagnosis(donation, offline);
+    const fallback1 = await requestDiagnosis(checkout, offline);
     expect(fallback1.source).toBe('fallback');
     expect(fallback1.localFallbackReason).toBe('api_unreachable');
-    expect(fallback1.diagnosis).toEqual(buildFallbackDiagnosis(donation, detectFindings(donation)));
+    expect(fallback1.diagnosis).toEqual(buildFallbackDiagnosis(checkout, detectFindings(checkout)));
 
     const html = (async () => new Response('<!doctype html><html></html>', { status: 200, headers: { 'content-type': 'text/html' } })) as unknown as typeof fetch;
-    const fallback2 = await requestDiagnosis(donation, html);
+    const fallback2 = await requestDiagnosis(checkout, html);
     expect(fallback2.source).toBe('fallback');
     expect(fallback2.localFallbackReason).toBe('api_unreachable');
   });

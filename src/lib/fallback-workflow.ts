@@ -325,7 +325,7 @@ function csCustomerGuidance(findings: Finding[]): string[] {
   const duplicateWrite = findings.some((finding) => finding.rule === 'duplicate_request' && finding.severity === 'critical');
   if (duplicateWrite) {
     return [
-      '같은 요청이 두 번 처리되어 중복 결제·중복 납부가 발생했을 수 있습니다.',
+      '같은 요청이 두 번 처리되어 중복 결제가 발생했을 수 있습니다.',
       '접수된 처리 내역을 확인한 뒤 중복된 건은 취소·환불 처리해 드리겠습니다. 버튼은 한 번만 눌러 주세요.',
     ];
   }

@@ -43,7 +43,7 @@ describe('masking', () => {
     expect(stripSensitiveQuery('https://a.test/cb?token=abc123&page=2&refreshToken=xyz')).toBe(
       'https://a.test/cb?token=%5BREDACTED%5D&page=2&refreshToken=%5BREDACTED%5D',
     );
-    expect(stripSensitiveQuery('/api/donations?id=77&mode=list')).toBe('/api/donations?id=77&mode=list');
+    expect(stripSensitiveQuery('/api/orders?id=77&mode=list')).toBe('/api/orders?id=77&mode=list');
   });
 
   it('JSON 본문을 마스킹하고 길이를 자른다', () => {

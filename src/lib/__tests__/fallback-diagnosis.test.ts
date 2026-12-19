@@ -22,7 +22,7 @@ import { diagnosisCoreSchema, diagnosisExportSchema } from '../types.ts';
 import { prerecordedSessions } from '../../data/sessions.ts';
 import type { Session } from '../types.ts';
 
-const [donation, multitab, cart, subscription, identity] = prerecordedSessions as [
+const [checkout, multitab, cart, subscription, oauth] = prerecordedSessions as [
   Session,
   Session,
   Session,
@@ -55,10 +55,10 @@ describe('결정론적 폴백 진단기', () => {
     }
   });
 
-  it('고향사랑기부 세션: 401 토큰 만료를 근본 원인으로 잡고 중복 납부를 안내한다', () => {
-    const findings = detectFindings(donation);
-    const diagnosis = buildFallbackDiagnosis(donation, findings);
-    const primary = pickPrimaryFinding(donation, findings);
+  it('Checkout Payment Gateway 세션: 401 토큰 만료를 근본 원인으로 잡고 중복 결제를 안내한다', () => {
+    const findings = detectFindings(checkout);
+    const diagnosis = buildFallbackDiagnosis(checkout, findings);
+    const primary = pickPrimaryFinding(checkout, findings);
     expect(primary?.rule).toBe('auth_failure');
     expect(primary?.title).toContain('401');
     expect(diagnosis.headline).toContain('만료');
@@ -68,7 +68,7 @@ describe('결정론적 폴백 진단기', () => {
     expect(diagnosis.csSummary.join(' ')).toContain('화면이 그 응답을 반영하지 못하고');
     expect(diagnosis.csSummary[2]).toContain('취소·환불');
     expect(diagnosis.developer.suspectedCauses.map((c) => c.title).join(' ')).toContain('토큰');
-    expect(diagnosis.developer.reproductionSteps.join('\n')).toContain('납부하기');
+    expect(diagnosis.developer.reproductionSteps.join('\n')).toContain('결제하기');
     expect(diagnosis.developer.reproductionSteps.join('\n')).toContain('401');
     expect(diagnosis.recommendedActions.some((a) => a.audience === 'cs')).toBe(true);
     expect(diagnosis.recommendedActions.some((a) => a.audience === 'dev' && a.priority === 'P0')).toBe(true);
@@ -108,9 +108,9 @@ describe('결정론적 폴백 진단기', () => {
     expect(diagnosis.recommendedActions[0]?.action).toContain('Idempotency-Key');
   });
 
-  it('본인인증 세션: 504 타임아웃과 재요청 3연타를 잡는다', () => {
-    const findings = detectFindings(identity);
-    const diagnosis = buildFallbackDiagnosis(identity, findings);
+  it('OAuth 콜백 세션: 504 타임아웃과 재요청 3연타를 잡는다', () => {
+    const findings = detectFindings(oauth);
+    const diagnosis = buildFallbackDiagnosis(oauth, findings);
     expect(diagnosis.rootCause.title).toContain('504');
     expect(diagnosis.headline).toContain('서버 오류(504)');
     expect(diagnosis.headline).toContain('중복 전송');
@@ -120,9 +120,9 @@ describe('결정론적 폴백 진단기', () => {
 
   it('신호가 없는 세션도 억지로 원인을 만들지 않고 유효한 진단을 반환한다', () => {
     const quiet: Session = {
-      ...donation,
+      ...checkout,
       id: 'quiet',
-      events: donation.events.filter((event) => event.type === 'route' || event.type === 'click').slice(0, 2),
+      events: checkout.events.filter((event) => event.type === 'route' || event.type === 'click').slice(0, 2),
     };
     const findings = detectFindings(quiet);
     expect(findings).toEqual([]);
@@ -136,19 +136,19 @@ describe('결정론적 폴백 진단기', () => {
   });
 
   it('세션 이벤트가 아예 없어도 재현 스텝을 반환한다', () => {
-    const empty: Session = { ...donation, id: 'empty', events: [] };
+    const empty: Session = { ...checkout, id: 'empty', events: [] };
     expect(buildReproductionSteps(empty, [], new Map())).toEqual(['세션에 기록된 클릭·요청 이벤트가 없어 재현 절차를 구성하지 못했습니다.']);
     expect(buildFallbackDiagnosis(empty, []).csSummary).toHaveLength(3);
   });
 
   it('같은 세션은 항상 같은 진단을 만든다 (결정론적)', () => {
-    expect(buildFallbackDiagnosis(donation)).toEqual(buildFallbackDiagnosis(donation));
+    expect(buildFallbackDiagnosis(checkout)).toEqual(buildFallbackDiagnosis(checkout));
   });
 
   it('보조 함수: 엔드포인트 축약과 조사 선택', () => {
-    expect(compactEndpoint('https://hometown-love.example/api/donations/DN-20261218-7781/confirm')).toBe('/api/donations/:id/confirm');
-    expect(compactEndpoint('https://admin.wello.example/api/campaigns/1042/approve')).toBe('/api/campaigns/:id/approve');
-    expect(compactEndpoint('https://signup.example/api/identity/IDV-55021/verify')).toBe('/api/identity/:id/verify');
+    expect(compactEndpoint('https://checkout.example/api/orders/ORD-20261218-7781/confirm')).toBe('/api/orders/:id/confirm');
+    expect(compactEndpoint('https://admin.console.example/api/orders/1042/approve')).toBe('/api/orders/:id/approve');
+    expect(compactEndpoint('https://signup.example/api/oauth/IDV-55021/verify')).toBe('/api/oauth/:id/verify');
     expect(particleFor('완료')).toBe('를');
     expect(particleFor('승인')).toBe('을');
     expect(particleFor('하기')).toBe('를');
@@ -156,12 +156,12 @@ describe('결정론적 폴백 진단기', () => {
 });
 
 describe('리포트 내보내기', () => {
-  const findings = detectFindings(donation);
-  const diagnosis = buildFallbackDiagnosis(donation, findings);
+  const findings = detectFindings(checkout);
+  const diagnosis = buildFallbackDiagnosis(checkout, findings);
   const meta = { generatedAt: '2026-12-20T01:00:00.000Z', source: 'fallback' as const, model: null };
 
   it('Markdown 리포트에 모든 섹션이 들어간다', () => {
-    const markdown = buildMarkdownReport(donation, findings, diagnosis, meta);
+    const markdown = buildMarkdownReport(checkout, findings, diagnosis, meta);
     for (const heading of [
       '# 장애 진단 리포트',
       '## 세션 정보',
@@ -184,7 +184,7 @@ describe('리포트 내보내기', () => {
     ]) {
       expect(markdown).toContain(heading);
     }
-    expect(markdown).toContain(donation.title);
+    expect(markdown).toContain(checkout.title);
     expect(markdown).toContain('결정론적 폴백 (규칙 엔진)');
     expect(markdown).toContain('| P0 |');
     expect(markdown).toContain('401');
@@ -192,7 +192,7 @@ describe('리포트 내보내기', () => {
     expect(markdown).toContain(diagnosis.fixPatch.title);
     expect(markdown).toContain(diagnosis.fixPatch.filePath);
     expect(markdown).toContain('--- a/src/sandbox/SandboxRuntime.tsx');
-    expect(markdown).toContain('confirmDonationAfterReturn');
+    expect(markdown).toContain('confirmOrderAfterReturn');
     expect(markdown).toContain(diagnosis.regressionTest.title);
     expect(markdown).toContain('describe(');
     expect(markdown).toContain(diagnosis.issueDraft.title);
@@ -202,7 +202,7 @@ describe('리포트 내보내기', () => {
   });
 
   it('JSON 내보내기에 수정 패치·테스트·이슈·CS 산출물이 포함된다', () => {
-    const exported = buildDiagnosisExport(donation, findings, diagnosis, meta);
+    const exported = buildDiagnosisExport(checkout, findings, diagnosis, meta);
     expect(exported.diagnosis.fixPatch.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
     expect(exported.diagnosis.fixPatch.diff).toContain('@@');
     expect(exported.diagnosis.regressionTest.code).toContain('expect(');
@@ -239,16 +239,16 @@ describe('리포트 내보내기', () => {
 
   it('CS 3줄 요약 텍스트와 JSON 내보내기가 스키마를 통과한다', () => {
     expect(buildCsSummaryText(diagnosis).split('\n')).toHaveLength(3);
-    const exported = buildDiagnosisExport(donation, findings, diagnosis, meta);
+    const exported = buildDiagnosisExport(checkout, findings, diagnosis, meta);
     expect(diagnosisExportSchema.safeParse(exported).success).toBe(true);
     expect(exported.findings).toHaveLength(findings.length);
     expect(sourceLabel('gemini', 'gemini-2.5-flash')).toBe('Gemini · gemini-2.5-flash');
   });
 
   it('세션 내보내기 래퍼 형식', () => {
-    const exported = buildSessionExport(donation, '2026-12-20T01:00:00.000Z');
+    const exported = buildSessionExport(checkout, '2026-12-20T01:00:00.000Z');
     expect(exported.format).toBe('cs-replay-session');
     expect(exported.version).toBe(1);
-    expect(exported.session.id).toBe(donation.id);
+    expect(exported.session.id).toBe(checkout.id);
   });
 });

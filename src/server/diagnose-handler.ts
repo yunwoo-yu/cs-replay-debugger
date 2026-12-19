@@ -187,7 +187,7 @@ export const DIAGNOSIS_SYSTEM_PROMPT = `너는 웹 서비스의 CS·운영팀과
 4. headline은 한 문장으로 핵심 원인과 결과를 요약한다(120자 이내).
 5. severity는 critical(결제·가입 등 핵심 흐름 실패·중복 처리 위험), high(기능 실패지만 우회 가능), medium(불편), low(신호 미약) 중 하나.
 6. rootCause.confidence는 0~1 사이 숫자로, 증거가 여러 규칙에서 교차 확인될수록 높게 잡는다(보통 0.6~0.92).
-7. developer.reproductionSteps는 각 항목을 "[0:13.2] POST /api/donations/... → 401 (120ms)"처럼 시각과 행동을 포함한 재현 순서로 쓴다(6~10개).
+7. developer.reproductionSteps는 각 항목을 "[0:13.2] POST /api/orders/... → 401 (120ms)"처럼 시각과 행동을 포함한 재현 순서로 쓴다(6~10개).
 8. developer.suspectedCauses는 입력의 규칙 신호를 바탕으로 발생 메커니즘을 구체적으로 적는다(예: 외부 결제창에 머무는 동안 토큰 만료 → 복귀 직후 확인 요청 401).
 9. recommendedActions는 P0(즉시)·P1(이번 스프린트)·P2(개선)로 우선순위를 매기고 audience는 dev / cs / product 중 하나다. CS 액션은 고객 안내와 중복 처리 확인·취소 같은 운영 조치를 적는다.
 10. timelineHighlights는 가장 중요한 3~8개 시점을 eventId와 함께 고른다.
@@ -195,7 +195,7 @@ export const DIAGNOSIS_SYSTEM_PROMPT = `너는 웹 서비스의 CS·운영팀과
 12. 모든 출력 문장은 자연스러운 한국어로 쓴다.
 13. fixPatch는 실제로 적용 가능한 TypeScript 수정안이다. [관련 클라이언트/핸들러 코드 컨텍스트]가 있으면 그 파일 경로·함수명·변수명·API 경로를 그대로 사용한다. before에는 세션에서 관찰된 문제 흐름을 재현하는 기존 코드, after에는 그 문제를 고친 코드를 넣는다. reason에는 어떤 이벤트·상태코드·화면 상태를 어떻게 해결하는 수정인지 eventId와 함께 적는다. 세션에 없는 라이브러리·파일 경로를 지어내지 않는다.
 14. regressionTest는 이 장애의 재발을 막는 실행 가능한 테스트 코드 하나다. framework는 'vitest' 또는 'playwright' 중 하나를 고르고(핸들러 로직은 vitest, 브라우저 UI 흐름은 playwright), 테스트는 세션에서 관찰된 엔드포인트·상태코드·응답 본문·화면 상태를 그대로 재현 조건으로 사용한다. 수정 전 코드에서는 실패하고 after 코드에서는 통과하도록 쓰며, 저장소에 없는 패키지를 import하지 않는다.
-15. issueDraft.title은 110자 이내로 현상과 원인을 구체적으로 적고(예: "[결제·납부] 401 만료 후 ..."), issueDraft.body는 마크다운으로 요약·고객 제보·근본 원인·재현 절차·규칙 엔진 근거(eventId)·기대/실제·수정 방향·환경을 담는다. labels는 'bug'와 관련 규칙을 나타내는 영문 소문자 라벨 1~3개다.
+15. issueDraft.title은 110자 이내로 현상과 원인을 구체적으로 적고(예: "[결제·PG] 401 만료 후 ..."), issueDraft.body는 마크다운으로 요약·고객 제보·근본 원인·재현 절차·규칙 엔진 근거(eventId)·기대/실제·수정 방향·환경을 담는다. labels는 'bug'와 관련 규칙을 나타내는 영문 소문자 라벨 1~3개다.
 16. csReply는 CS팀이 고객에게 바로 보낼 수 있는 정중한 한국어 안내문이다. subject는 짧은 제목, body는 인사·확인된 내용(쉬운 말 2줄)·안내와 다음 조치·마무리 인사로 쓴다. 개발 용어(401, 토큰, race condition, eventId, 파일 경로 등)와 내부 구현은 고객 문안에 쓰지 않는다.
 17. fixPatch.relatedEventIds와 regressionTest.relatedEventIds에는 입력에 실제로 존재하는 eventId만 넣는다.
 18. 모든 산출물은 세션에 기록된 실제 사실(엔드포인트·상태코드·화면 문구·시각)만 인용하고 과장하지 않는다.`;

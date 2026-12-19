@@ -9,47 +9,47 @@ import {
   getPlaybook,
   resolveCodeContext,
 } from '../scenario-playbooks.ts';
-import { CART_BEFORE, DONATION_BEFORE, MULTITAB_BEFORE } from '../playbook-snippets.ts';
+import { CART_BEFORE, CHECKOUT_BEFORE, MULTITAB_BEFORE } from '../playbook-snippets.ts';
 import type { Session } from '../types.ts';
 
 const sandboxSource = readFileSync(resolve(__dirname, '../../sandbox/SandboxRuntime.tsx'), 'utf8');
 
-const [donation, multitab, cart, subscription, identity] = prerecordedSessions as [Session, Session, Session, Session, Session];
+const [checkout, multitab, cart, subscription, oauth] = prerecordedSessions as [Session, Session, Session, Session, Session];
 
 describe('시나리오 플레이북 — 실제 코드 컨텍스트', () => {
   it('사전 세션 5종을 각 시나리오로 판별한다', () => {
-    expect([donation, multitab, cart, subscription, identity].map(detectScenarioKey)).toEqual([
-      'donation-return',
+    expect([checkout, multitab, cart, subscription, oauth].map(detectScenarioKey)).toEqual([
+      'checkout-payment',
       'multitab-admin',
-      'cart-quote',
-      'subscription-renew',
-      'identity-verify',
+      'cart-inventory',
+      'subscription-billing',
+      'oauth-callback',
     ]);
   });
 
   it('라이브 샌드박스에서 녹화된 세션(제목·태그만 다름)도 호스트로 같은 시나리오를 판별한다', () => {
     const liveLike: Session = {
-      ...donation,
+      ...checkout,
       id: 'live-abc',
-      title: '외부 결제창 복귀 후 401 토큰 만료 → 완료 미반영 → 중복 납부 — 라이브 녹화',
-      appName: '고향사랑e음 (라이브 샌드박스)',
-      tags: ['live-recording', 'donation'],
+      title: '외부 PG 복귀 후 401 토큰 만료 → 완료 미반영 → 중복 결제 — 라이브 녹화',
+      appName: 'Checkout Payment Gateway (라이브 샌드박스)',
+      tags: ['live-recording', 'checkout'],
     };
-    expect(detectScenarioKey(liveLike)).toBe('donation-return');
-    const liveCart: Session = { ...cart, id: 'live-xyz', appName: '미리주문 마켓 (라이브 샌드박스)', tags: ['live-recording', 'cart'] };
-    expect(detectScenarioKey(liveCart)).toBe('cart-quote');
+    expect(detectScenarioKey(liveLike)).toBe('checkout-payment');
+    const liveCart: Session = { ...cart, id: 'live-xyz', appName: 'Cart & Inventory (라이브 샌드박스)', tags: ['live-recording', 'cart'] };
+    expect(detectScenarioKey(liveCart)).toBe('cart-inventory');
   });
 
   it('외부 로그 임포트(상대 경로 URL·앱 이름 없음)는 generic 으로 두어 엉뚱한 코드 컨텍스트를 붙이지 않는다', () => {
     const imported: Session = {
-      ...donation,
+      ...checkout,
       id: 'imported-log',
       title: '외부 로그 — checkout.log.json',
       appName: '외부 서비스 로그',
       scenario: '업로드한 외부 로그 파일을 타임라인으로 변환했습니다.',
       tags: ['imported', 'external-log'],
       env: { url: '/', source: 'imported' },
-      events: donation.events.map((event) =>
+      events: checkout.events.map((event) =>
         event.type === 'network' ? { ...event, url: new URL(event.url).pathname } : event,
       ),
     };
@@ -59,13 +59,13 @@ describe('시나리오 플레이북 — 실제 코드 컨텍스트', () => {
   });
 
   it('①②③ 샌드박스 BEFORE 코드는 SandboxRuntime.tsx 원본에 그대로 존재한다', () => {
-    expect(SCENARIO_PLAYBOOKS['donation-return'].before).toBe(DONATION_BEFORE);
+    expect(SCENARIO_PLAYBOOKS['checkout-payment'].before).toBe(CHECKOUT_BEFORE);
     expect(SCENARIO_PLAYBOOKS['multitab-admin'].before).toBe(MULTITAB_BEFORE);
-    expect(SCENARIO_PLAYBOOKS['cart-quote'].before).toBe(CART_BEFORE);
-    expect(sandboxSource).toContain(DONATION_BEFORE);
+    expect(SCENARIO_PLAYBOOKS['cart-inventory'].before).toBe(CART_BEFORE);
+    expect(sandboxSource).toContain(CHECKOUT_BEFORE);
     expect(sandboxSource).toContain(MULTITAB_BEFORE);
     expect(sandboxSource).toContain(CART_BEFORE);
-    expect(SCENARIO_PLAYBOOKS['donation-return'].filePath).toBe('src/sandbox/SandboxRuntime.tsx');
+    expect(SCENARIO_PLAYBOOKS['checkout-payment'].filePath).toBe('src/sandbox/SandboxRuntime.tsx');
   });
 
   it('모든 플레이북이 before/after/test 코드와 파일 경로를 갖추고 서로 다르다', () => {
@@ -85,7 +85,7 @@ describe('시나리오 플레이북 — 실제 코드 컨텍스트', () => {
   });
 
   it('코드 컨텍스트를 Gemini 프롬프트 블록으로 포맷한다', () => {
-    const snippets = resolveCodeContext(donation);
+    const snippets = resolveCodeContext(checkout);
     expect(snippets).toHaveLength(1);
     expect(snippets[0]?.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
     const block = formatCodeContextForPrompt(snippets);

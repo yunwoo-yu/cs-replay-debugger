@@ -2,15 +2,15 @@ import {
   CART_AFTER,
   CART_BEFORE,
   CART_TEST,
-  DONATION_AFTER,
-  DONATION_BEFORE,
-  DONATION_TEST,
-  IDENTITY_AFTER,
-  IDENTITY_BEFORE,
-  IDENTITY_TEST,
+  CHECKOUT_AFTER,
+  CHECKOUT_BEFORE,
+  CHECKOUT_TEST,
   MULTITAB_AFTER,
   MULTITAB_BEFORE,
   MULTITAB_TEST,
+  OAUTH_AFTER,
+  OAUTH_BEFORE,
+  OAUTH_TEST,
   SUBSCRIPTION_AFTER,
   SUBSCRIPTION_BEFORE,
   SUBSCRIPTION_TEST,
@@ -22,17 +22,17 @@ import type { Session } from './types.ts';
  *
  * 라이브 샌드박스 3종과 사전 녹화 세션 5종에 대해, 장애가 재현되는 실제 핸들러/클라이언트 코드를
  * AI 프롬프트와 결정론적 폴백 패치의 기준으로 제공한다.
- * - 고향사랑기부 · 멀티탭 어드민 · 미리주문 마켓의 BEFORE 코드는 src/sandbox/SandboxRuntime.tsx 의
+ * - Checkout · 멀티탭 어드민 · 장바구니의 BEFORE 코드는 src/sandbox/SandboxRuntime.tsx 의
  *   실제 핸들러 코드를 그대로 옮긴 것이다 (scenario-playbooks.test.ts 가 원본과 일치 여부를 검증).
- * - 구독 갱신 · 본인인증 세션은 사전 녹화 세션의 흐름을 옮긴 참고 핸들러 코드다.
+ * - 구독 갱신 · OAuth 콜백 세션은 사전 녹화 세션의 흐름을 옮긴 참고 핸들러 코드다.
  */
 
 export type ScenarioKey =
-  | 'donation-return'
+  | 'checkout-payment'
   | 'multitab-admin'
-  | 'cart-quote'
-  | 'subscription-renew'
-  | 'identity-verify'
+  | 'cart-inventory'
+  | 'subscription-billing'
+  | 'oauth-callback'
   | 'generic';
 export type NamedScenarioKey = Exclude<ScenarioKey, 'generic'>;
 
@@ -70,39 +70,39 @@ export interface ScenarioPlaybook {
   labels: string[];
 }
 
-const DONATION_PLAYBOOK: ScenarioPlaybook = {
-  key: 'donation-return',
-  label: '고향사랑기부 — 외부 결제 복귀 후 401·완료 미반영·중복 납부',
+const CHECKOUT_PLAYBOOK: ScenarioPlaybook = {
+  key: 'checkout-payment',
+  label: 'Checkout Payment Gateway — 외부 PG 복귀 후 401·완료 미반영·중복 결제',
   filePath: 'src/sandbox/SandboxRuntime.tsx',
   symbol: 'handleReturn / handleRetry',
   language: 'tsx',
   context: {
-    scenario: 'donation-return',
-    title: '고향사랑기부 결제 복귀·재시도 핸들러 (라이브 샌드박스 실제 코드)',
+    scenario: 'checkout-payment',
+    title: 'Checkout 결제 복귀·재시도 핸들러 (라이브 샌드박스 실제 코드)',
     filePath: 'src/sandbox/SandboxRuntime.tsx',
     symbol: 'handleReturn / handleRetry',
     language: 'tsx',
     bugNote:
-      'handleReturn은 401 이후 토큰 갱신·재조회로 PAID 응답을 받고도 setStatusText/setMemo를 갱신하지 않습니다. handleRetry는 in-flight 잠금이 없어 연타 시 POST /api/donations가 중복 전송되고, 500 응답에 없는 order.orderId를 방어 없이 읽어 Unhandled Rejection이 발생합니다.',
-    code: DONATION_BEFORE,
+      'handleReturn은 401 이후 토큰 갱신·재조회로 PAID 응답을 받고도 setStatusText/setMemo를 갱신하지 않습니다. handleRetry는 in-flight 잠금이 없어 연타 시 POST /api/orders가 중복 전송되고, 500 응답에 없는 order.orderId를 방어 없이 읽어 Unhandled Rejection이 발생합니다.',
+    code: CHECKOUT_BEFORE,
   },
   patchTitle: '토큰 만료 후 재조회 결과를 화면에 반영하고 재시도 중복 전송을 잠금',
   patchReason:
-    '결제 복귀 확인(401) 후 토큰을 갱신하고 재조회한 결과(PAID)를 화면 상태에 반영하며, 재시도 버튼에 in-flight 잠금과 Idempotency-Key, 실패 응답 방어를 추가해 중복 납부와 Unhandled Rejection을 막습니다.',
+    '결제 복귀 확인(401) 후 토큰을 갱신하고 재조회한 결과(PAID)를 화면 상태에 반영하며, 재시도 버튼에 in-flight 잠금과 Idempotency-Key, 실패 응답 방어를 추가해 중복 결제와 Unhandled Rejection을 막습니다.',
   testFramework: 'vitest',
-  testFilePath: 'src/sandbox/__tests__/donation-return.test.tsx',
-  testTitle: '고향사랑기부 외부 결제 복귀 회귀 테스트',
+  testFilePath: 'src/sandbox/__tests__/checkout-return.test.tsx',
+  testTitle: 'Checkout Payment Gateway 결제 복귀 회귀 테스트',
   testSummary: '401 → 토큰 갱신 1회 → PAID 상태 반영, 재시도 연타 시 요청 1회, 500 응답 방어를 검증합니다.',
-  before: DONATION_BEFORE,
-  after: DONATION_AFTER,
-  testCode: DONATION_TEST,
-  issueTitle: '[결제·납부] 외부 결제 복귀 후 토큰 만료로 완료 미반영·재시도 중복 납부',
+  before: CHECKOUT_BEFORE,
+  after: CHECKOUT_AFTER,
+  testCode: CHECKOUT_TEST,
+  issueTitle: '[결제·PG] 외부 PG 복귀 후 토큰 만료로 완료 미반영·재시도 중복 결제',
   labels: ['bug', 'payment', 'auth'],
 };
 
 const MULTITAB_PLAYBOOK: ScenarioPlaybook = {
   key: 'multitab-admin',
-  label: '웰로·웰로비즈 멀티탭 어드민 — 쿠키 덮어쓰기 401·승인 완료 오표시',
+  label: 'Multi-Tab Admin Console — 쿠키 덮어쓰기 401·승인 완료 오표시',
   filePath: 'src/sandbox/SandboxRuntime.tsx',
   symbol: 'approve',
   language: 'tsx',
@@ -131,14 +131,14 @@ const MULTITAB_PLAYBOOK: ScenarioPlaybook = {
 };
 
 const CART_PLAYBOOK: ScenarioPlaybook = {
-  key: 'cart-quote',
-  label: '미리주문 마켓 — 주문서 만료(410)·재고 부족(409)·504 후 완료 오표시',
+  key: 'cart-inventory',
+  label: 'Cart & Inventory — 주문서 만료(410)·재고 부족(409)·504 후 완료 오표시',
   filePath: 'src/sandbox/SandboxRuntime.tsx',
   symbol: 'confirmPayment / pay / retryPayment',
   language: 'tsx',
   context: {
-    scenario: 'cart-quote',
-    title: '미리주문 마켓 결제 승인·재시도 핸들러 (라이브 샌드박스 실제 코드)',
+    scenario: 'cart-inventory',
+    title: 'Cart & Inventory 결제 승인·재시도 핸들러 (라이브 샌드박스 실제 코드)',
     filePath: 'src/sandbox/SandboxRuntime.tsx',
     symbol: 'confirmPayment / pay / retryPayment',
     language: 'tsx',
@@ -151,7 +151,7 @@ const CART_PLAYBOOK: ScenarioPlaybook = {
     '결제 승인 응답의 ok 여부를 먼저 확인하고 409(재고 부족)·504(타임아웃)에 따라 실패 상태를 유지·안내하며, 응답에 order가 없어도 예외 없이 처리하고 in-flight 잠금과 Idempotency-Key로 중복 승인을 막습니다.',
   testFramework: 'vitest',
   testFilePath: 'src/sandbox/__tests__/cart-checkout.test.tsx',
-  testTitle: '미리주문 마켓 결제 승인 회귀 테스트',
+  testTitle: 'Cart & Inventory 결제 승인 회귀 테스트',
   testSummary: '409 응답을 실패로 반환하는지, order 누락 시 예외가 없는지, Idempotency-Key가 붙는지 검증합니다.',
   before: CART_BEFORE,
   after: CART_AFTER,
@@ -161,13 +161,13 @@ const CART_PLAYBOOK: ScenarioPlaybook = {
 };
 
 const SUBSCRIPTION_PLAYBOOK: ScenarioPlaybook = {
-  key: 'subscription-renew',
-  label: '정기 구독 갱신 — 5xx 재시도 폭주·중복 청구 위험·성공 후 실패 표시',
+  key: 'subscription-billing',
+  label: 'Subscription Billing — 5xx 재시도 폭주·중복 청구 위험·성공 후 실패 표시',
   filePath: 'src/features/billing/renew-subscription.ts',
   symbol: 'renewSubscription',
   language: 'ts',
   context: {
-    scenario: 'subscription-renew',
+    scenario: 'subscription-billing',
     title: '구독 갱신 재시도 클라이언트 핸들러 (사전 세션 ④ 참고 코드)',
     filePath: 'src/features/billing/renew-subscription.ts',
     symbol: 'renewSubscription',
@@ -190,58 +190,58 @@ const SUBSCRIPTION_PLAYBOOK: ScenarioPlaybook = {
   labels: ['bug', 'billing', 'duplicate-charge'],
 };
 
-const IDENTITY_PLAYBOOK: ScenarioPlaybook = {
-  key: 'identity-verify',
-  label: '휴대폰 본인인증 — 콜백 누락·PENDING 폴링·504 타임아웃·재요청 3연타',
-  filePath: 'src/features/signup/session.ts',
-  symbol: 'pollSignupSession / requestIdentityCode',
+const OAUTH_PLAYBOOK: ScenarioPlaybook = {
+  key: 'oauth-callback',
+  label: 'OAuth / Verification Callback — 외부 인증 콜백 누락·PENDING 폴링·504 타임아웃·재요청 3연타',
+  filePath: 'src/features/auth/oauth.ts',
+  symbol: 'pollLoginSession / startOAuthSession',
   language: 'ts',
   context: {
-    scenario: 'identity-verify',
-    title: '본인인증 세션 폴링·요청 핸들러 (사전 세션 ⑤ 참고 코드)',
-    filePath: 'src/features/signup/session.ts',
-    symbol: 'pollSignupSession / requestIdentityCode',
+    scenario: 'oauth-callback',
+    title: 'OAuth 콜백 세션 폴링·요청 핸들러 (사전 세션 ⑤ 참고 코드)',
+    filePath: 'src/features/auth/oauth.ts',
+    symbol: 'pollLoginSession / startOAuthSession',
     language: 'ts',
     bugNote:
-      '202 PENDING과 504를 구분하지 않고 같은 간격으로 계속 폴링합니다. 응답에 result가 없으면 방어 없이 requestId를 읽어 TypeError(Unhandled Rejection, 스택 src/features/signup/session.ts:71)가 나고, "인증 다시 시도"를 누를 때마다 새 요청을 만듭니다.',
-    code: IDENTITY_BEFORE,
+      '202 PENDING과 504를 구분하지 않고 같은 간격으로 계속 폴링합니다. 응답에 result가 없으면 방어 없이 requestId를 읽어 TypeError(Unhandled Rejection, 스택 src/features/auth/oauth.ts:71)가 나고, "인증 다시 시도"를 누를 때마다 새 요청을 만듭니다.',
+    code: OAUTH_BEFORE,
   },
   patchTitle: '폴링 상한·504 즉시 전환·응답 방어·requestId 검증',
   patchReason:
-    '가입 세션 확인을 최대 3회로 제한하고 504·408 게이트웨이 타임아웃은 즉시 사용자 안내와 수동 재확인으로 전환하며, 응답 shape이 달라도 옵셔널 체이닝과 검증으로 TypeError를 없애고 requestId 누락을 명확한 오류로 처리합니다.',
+    '로그인 세션 확인을 최대 3회로 제한하고 504·408 게이트웨이 타임아웃은 즉시 사용자 안내와 수동 재확인으로 전환하며, 응답 shape이 달라도 옵셔널 체이닝과 검증으로 TypeError를 없애고 requestId 누락을 명확한 오류로 처리합니다.',
   testFramework: 'vitest',
-  testFilePath: 'src/features/signup/__tests__/session.test.ts',
-  testTitle: '본인인증 폴링·콜백 누락 회귀 테스트',
+  testFilePath: 'src/features/auth/__tests__/oauth.test.ts',
+  testTitle: 'OAuth 콜백 폴링·누락 회귀 테스트',
   testSummary: '504 즉시 중단, PENDING 3회 상한, 응답 누락 방어, requestId 검증을 테스트합니다.',
-  before: IDENTITY_BEFORE,
-  after: IDENTITY_AFTER,
-  testCode: IDENTITY_TEST,
-  issueTitle: '[가입·인증] 본인인증 후 가입 확인 고착·재요청 3연타·504 타임아웃',
-  labels: ['bug', 'auth', 'identity-verification'],
+  before: OAUTH_BEFORE,
+  after: OAUTH_AFTER,
+  testCode: OAUTH_TEST,
+  issueTitle: '[로그인·인증] OAuth 콜백 누락으로 로그인 확인 고착·재요청 3연타·504 타임아웃',
+  labels: ['bug', 'auth', 'oauth'],
 };
 
 export const SCENARIO_PLAYBOOKS: Record<NamedScenarioKey, ScenarioPlaybook> = {
-  'donation-return': DONATION_PLAYBOOK,
+  'checkout-payment': CHECKOUT_PLAYBOOK,
   'multitab-admin': MULTITAB_PLAYBOOK,
-  'cart-quote': CART_PLAYBOOK,
-  'subscription-renew': SUBSCRIPTION_PLAYBOOK,
-  'identity-verify': IDENTITY_PLAYBOOK,
+  'cart-inventory': CART_PLAYBOOK,
+  'subscription-billing': SUBSCRIPTION_PLAYBOOK,
+  'oauth-callback': OAUTH_PLAYBOOK,
 };
 
 const SCENARIO_HOSTS: Array<{ host: string; key: NamedScenarioKey }> = [
-  { host: 'hometown-love.example', key: 'donation-return' },
-  { host: 'admin.wello.example', key: 'multitab-admin' },
-  { host: 'miri-order.example', key: 'cart-quote' },
-  { host: 'billing.example', key: 'subscription-renew' },
-  { host: 'signup.example', key: 'identity-verify' },
+  { host: 'checkout.example', key: 'checkout-payment' },
+  { host: 'admin.console.example', key: 'multitab-admin' },
+  { host: 'cart.example', key: 'cart-inventory' },
+  { host: 'billing.example', key: 'subscription-billing' },
+  { host: 'auth.example', key: 'oauth-callback' },
 ];
 
 const SCENARIO_TEXT_PATTERNS: Array<{ pattern: RegExp; key: NamedScenarioKey }> = [
-  { pattern: /고향사랑|hometown-love/i, key: 'donation-return' },
-  { pattern: /웰로비즈|웰로 어드민|admin\.wello/i, key: 'multitab-admin' },
-  { pattern: /미리주문|miri-order/i, key: 'cart-quote' },
-  { pattern: /구독 결제|빌링|billing\.example/i, key: 'subscription-renew' },
-  { pattern: /본인인증|signup\.example/i, key: 'identity-verify' },
+  { pattern: /Checkout Payment Gateway|checkout\.example|외부 PG 복귀/i, key: 'checkout-payment' },
+  { pattern: /멀티탭|Multi-Tab|admin\.console/i, key: 'multitab-admin' },
+  { pattern: /Cart & Inventory|cart\.example|장바구니/i, key: 'cart-inventory' },
+  { pattern: /Subscription Billing|구독 결제|구독 갱신|billing\.example/i, key: 'subscription-billing' },
+  { pattern: /OAuth|인증 콜백|Verification Callback|auth\.example/i, key: 'oauth-callback' },
 ];
 
 function hostOfUrl(rawUrl: string): string | null {

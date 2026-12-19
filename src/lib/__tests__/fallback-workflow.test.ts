@@ -11,7 +11,7 @@ import { createUnifiedDiff } from '../unified-diff.ts';
 import { diagnosisCoreSchema, diagnosisWorkflowSchema } from '../types.ts';
 import type { Session } from '../types.ts';
 
-const [donation, multitab, cart, subscription, identity] = prerecordedSessions as [
+const [checkout, multitab, cart, subscription, oauth] = prerecordedSessions as [
   Session,
   Session,
   Session,
@@ -89,30 +89,30 @@ describe('결정론적 실무 산출물 — 시나리오 5종', () => {
     }
   });
 
-  it('고향사랑기부: 실제 샌드박스 핸들러를 기준으로 토큰 갱신·재조회 반영·in-flight 잠금 패치를 제안한다', () => {
-    const findings = detectFindings(donation);
-    const diagnosis = buildFallbackDiagnosis(donation, findings);
-    const playbook = SCENARIO_PLAYBOOKS['donation-return'];
+  it('Checkout Payment Gateway: 실제 샌드박스 핸들러를 기준으로 토큰 갱신·재조회 반영·in-flight 잠금 패치를 제안한다', () => {
+    const findings = detectFindings(checkout);
+    const diagnosis = buildFallbackDiagnosis(checkout, findings);
+    const playbook = SCENARIO_PLAYBOOKS['checkout-payment'];
     expect(diagnosis.fixPatch.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
     expect(diagnosis.fixPatch.before).toBe(playbook.before);
     expect(diagnosis.fixPatch.after).toBe(playbook.after);
-    expect(diagnosis.fixPatch.after).toContain('confirmDonationAfterReturn');
-    expect(diagnosis.fixPatch.after).toContain('createDonationRetryGuard');
+    expect(diagnosis.fixPatch.after).toContain('confirmOrderAfterReturn');
+    expect(diagnosis.fixPatch.after).toContain('createCheckoutRetryGuard');
     expect(diagnosis.fixPatch.after).toContain('idempotency-key');
     expect(diagnosis.fixPatch.after).toContain("status === 'PAID'");
     expect(diagnosis.fixPatch.reason).toContain('세션 근거:');
     expect(diagnosis.fixPatch.reason).toMatch(/F-\d+/);
-    expect(diagnosis.regressionTest.title).toContain('고향사랑기부');
-    expect(diagnosis.regressionTest.code).toContain('confirmDonationAfterReturn');
-    expect(diagnosis.regressionTest.code).toContain('createDonationRetryGuard');
-    expect(diagnosis.issueDraft.title.startsWith('[결제·납부]')).toBe(true);
+    expect(diagnosis.regressionTest.title).toContain('Checkout');
+    expect(diagnosis.regressionTest.code).toContain('confirmOrderAfterReturn');
+    expect(diagnosis.regressionTest.code).toContain('createCheckoutRetryGuard');
+    expect(diagnosis.issueDraft.title.startsWith('[결제·PG]')).toBe(true);
     expect(diagnosis.issueDraft.title).toContain('만료');
   });
 
   it('멀티탭 어드민: 실패 경로 완료 표시 제거·user.role 방어 패치를 제안한다', () => {
     const diagnosis = buildFallbackDiagnosis(multitab, detectFindings(multitab));
     expect(diagnosis.fixPatch.filePath).toBe('src/sandbox/SandboxRuntime.tsx');
-    expect(diagnosis.fixPatch.after).toContain('approveCampaign');
+    expect(diagnosis.fixPatch.after).toContain('approveOrder');
     expect(diagnosis.fixPatch.after).toContain('readUserRole');
     expect(diagnosis.fixPatch.after).toContain("setProcessed('승인 실패')");
     expect(diagnosis.fixPatch.after).not.toContain("// (재현용 버그)");
@@ -121,7 +121,7 @@ describe('결정론적 실무 산출물 — 시나리오 5종', () => {
     expect(diagnosis.csReply.body).toContain('다시 로그인');
   });
 
-  it('미리주문 마켓: 409 재고 부족·504 타임아웃을 실패로 분기하는 패치를 제안한다', () => {
+  it('Cart & Inventory: 409 재고 부족·504 타임아웃을 실패로 분기하는 패치를 제안한다', () => {
     const diagnosis = buildFallbackDiagnosis(cart, detectFindings(cart));
     expect(diagnosis.fixPatch.after).toContain('confirmPaymentRequest');
     expect(diagnosis.fixPatch.after).toContain('result.status === 409');
@@ -143,14 +143,14 @@ describe('결정론적 실무 산출물 — 시나리오 5종', () => {
     expect(diagnosis.csReply.body).toContain('취소·환불');
   });
 
-  it('본인인증: 504 즉시 중단·PENDING 3회 상한·응답 방어 패치를 제안한다', () => {
-    const diagnosis = buildFallbackDiagnosis(identity, detectFindings(identity));
-    expect(diagnosis.fixPatch.filePath).toBe('src/features/signup/session.ts');
+  it('OAuth 콜백: 504 즉시 중단·PENDING 3회 상한·응답 방어 패치를 제안한다', () => {
+    const diagnosis = buildFallbackDiagnosis(oauth, detectFindings(oauth));
+    expect(diagnosis.fixPatch.filePath).toBe('src/features/auth/oauth.ts');
     expect(diagnosis.fixPatch.after).toContain('res.status === 504');
     expect(diagnosis.fixPatch.after).toContain('MAX_POLL_ATTEMPTS = 3');
     expect(diagnosis.fixPatch.after).toContain('payload.result?.requestId');
     expect(diagnosis.regressionTest.code).toContain('toHaveBeenCalledTimes(3)');
-    expect(diagnosis.issueDraft.title.startsWith('[가입·인증]')).toBe(true);
+    expect(diagnosis.issueDraft.title.startsWith('[로그인·인증]')).toBe(true);
   });
 });
 
@@ -184,9 +184,9 @@ describe('결정론적 실무 산출물 — 규칙 기반 범용 템플릿', () 
 
   it('신호가 없는 세션은 억지 수정 대신 계측 보강 패치와 안내 문안을 만든다', () => {
     const quiet: Session = {
-      ...donation,
+      ...checkout,
       id: 'quiet',
-      events: donation.events.filter((event) => event.type === 'route' || event.type === 'click').slice(0, 2),
+      events: checkout.events.filter((event) => event.type === 'route' || event.type === 'click').slice(0, 2),
     };
     const findings = detectFindings(quiet);
     expect(findings).toEqual([]);
@@ -201,20 +201,20 @@ describe('결정론적 실무 산출물 — 규칙 기반 범용 템플릿', () 
 
 describe('산출물 보조 함수', () => {
   it('groundRelatedEventIds 는 세션에 없는 eventId 를 제거하고 중복을 합친다', () => {
-    const filtered = groundRelatedEventIds(donation, ['ev-14', 'ev-999', 'ev-14', 'ev-18', 'nope']);
+    const filtered = groundRelatedEventIds(checkout, ['ev-14', 'ev-999', 'ev-14', 'ev-18', 'nope']);
     expect(filtered).toEqual(['ev-14', 'ev-18']);
   });
 
   it('resolveEndpointInfo 는 근본 원인과 연결된 네트워크의 method·path·status 를 찾는다', () => {
-    const findings = detectFindings(donation);
-    const info = resolveEndpointInfo(donation, findings, pickPrimaryFinding(donation, findings));
+    const findings = detectFindings(checkout);
+    const info = resolveEndpointInfo(checkout, findings, pickPrimaryFinding(checkout, findings));
     expect(info.method).toBe('POST');
-    expect(info.path).toBe('/api/donations/DN-20261218-7781/confirm');
+    expect(info.path).toBe('/api/orders/ORD-20261218-7781/confirm');
     expect(info.status).toBe(401);
   });
 
   it('customerFriendlyText 는 API 경로·상태코드·이벤트 ID 를 고객 언어로 바꾼다', () => {
-    expect(customerFriendlyText('"결제 완료"를 누른 뒤 POST /api/donations/DN-1/confirm 처리에서 로그인이 만료(401)되어 멈췄습니다.')).toBe(
+    expect(customerFriendlyText('"결제 완료"를 누른 뒤 POST /api/orders/ORD-1/confirm 처리에서 로그인이 만료(401)되어 멈췄습니다.')).toBe(
       '"결제 완료"를 누른 뒤 요청 처리 중 로그인이 만료되어 멈췄습니다.',
     );
     expect(customerFriendlyText('GET /api/status 요청이 거절(409)됐습니다.')).toBe('요청이 거절됐습니다.');
@@ -222,14 +222,14 @@ describe('산출물 보조 함수', () => {
   });
 
   it('buildFallbackWorkflow 를 직접 호출해도 같은 결과를 만든다 (결정론적)', () => {
-    const findings = detectFindings(donation);
-    const baseDiagnosis = buildFallbackDiagnosis(donation, findings);
+    const findings = detectFindings(checkout);
+    const baseDiagnosis = buildFallbackDiagnosis(checkout, findings);
     const { fixPatch, regressionTest, issueDraft, csReply, ...core } = baseDiagnosis;
     void fixPatch;
     void regressionTest;
     void issueDraft;
     void csReply;
-    const workflow = buildFallbackWorkflow(donation, findings, core, pickPrimaryFinding(donation, findings));
+    const workflow = buildFallbackWorkflow(checkout, findings, core, pickPrimaryFinding(checkout, findings));
     expect(workflow.fixPatch).toEqual(baseDiagnosis.fixPatch);
     expect(workflow.regressionTest).toEqual(baseDiagnosis.regressionTest);
     expect(workflow.issueDraft).toEqual(baseDiagnosis.issueDraft);

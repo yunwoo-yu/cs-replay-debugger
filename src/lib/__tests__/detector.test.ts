@@ -276,9 +276,9 @@ describe('결정론적 탐지기 — 규칙별', () => {
 
 describe('결정론적 탐지기 — 사전 녹화 세션 5종', () => {
   const expectedRules: Record<string, Record<string, number>> = {
-    'sess-donation-return-401': { auth_failure: 2, network_delay: 2, state_mismatch: 1, duplicate_request: 1, client_error: 1 },
+    'sess-checkout-return-401': { auth_failure: 2, network_delay: 2, state_mismatch: 1, duplicate_request: 1, client_error: 1 },
     'sess-admin-multitab-401': { auth_failure: 3, duplicate_request: 1, state_mismatch: 1, unhandled_error: 1 },
-    'sess-cart-quote-expired-stockout': {
+    'sess-cart-expired-stockout': {
       client_error: 2,
       network_delay: 2,
       duplicate_request: 1,
@@ -287,7 +287,7 @@ describe('결정론적 탐지기 — 사전 녹화 세션 5종', () => {
       unhandled_error: 1,
     },
     'sess-subscription-renew-5xx-retry': { server_error: 3, duplicate_request: 1, network_delay: 1, state_mismatch: 1 },
-    'sess-identity-verify-timeout': { duplicate_request: 1, network_delay: 1, server_error: 1, unhandled_error: 1 },
+    'sess-oauth-callback-timeout': { duplicate_request: 1, network_delay: 1, server_error: 1, unhandled_error: 1 },
   };
 
   for (const session of prerecordedSessions) {
