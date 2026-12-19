@@ -28,7 +28,7 @@ const recorder = createSessionRecorder({
   maxEvents: 200,                       // 최근 200개 이벤트만 링 버퍼로 유지
   autoReport: {
     on: ['error', '5xx', '401'],         // unhandled error·5xx·401/403 이 터지면 자동 캡처
-    endpoint: '/api/sessions',           // navigator.sendBeacon → fetch keepalive 로 자동 전송
+    endpoint: '/api/sessions',           // compact JSON 자동 전송(이탈 시≤64KB sendBeacon, 평시 fetch POST)
     cooldownMs: 10000,                   // 중복 폭주 방지 쿨다운
     onCapture: (session) => console.info('자동 캡처됨', session.id),
   },
@@ -39,7 +39,9 @@ recorder.start();
 - `on` 기본값은 `['error', '5xx', '401']` 입니다. `error` 는 uncaught error / unhandledrejection, `5xx` 는 HTTP 5xx·네트워크 오류(status 0), `401` 은 401/403 응답입니다.
 - 쿨다운(`cooldownMs`, 기본 10,000ms) 동안 들어온 연속 오류는 다시 캡처하지 않아 중복 전송 폭주를 막습니다.
 - 자동 캡처 세션에는 `tags` 에 `'auto-capture'` 가 붙고, 직전 링 버퍼 이벤트가 컨텍스트로 함께 담깁니다.
-- `endpoint` 를 지정하면 `sendSession(session, endpoint)` 이 `navigator.sendBeacon` 우선, 불가하면 `fetch(..., { keepalive: true })` 로 `cs-replay-session` JSON을 POST 합니다.
+- `endpoint` 를 지정하면 `sendSession(session, endpoint)` 이 compact `cs-replay-session` JSON을 POST 합니다. **64KB 이하이면서 페이지 이탈·백그라운드(`background: true`)** 일 때만 `navigator.sendBeacon` 을 쓰고, 그 외·64KB 초과·`sendBeacon` 이 `false`/미지원(일부 WebView)이면 `fetch` POST(64KB 이하는 `keepalive` 1회, 예외로 실패하면 keepalive 없이 재시도)로 보냅니다.
+- 전송이 실패하면 `onSendError({ session, endpoint, reason })` 를 부르고 `localStorage` 보류 큐(`replaylens:pending-sessions:v1`, 최대 8건·512KB, Private Mode/QuotaExceeded 안전)에 저장해 다음 `start()`·`online` 이벤트·`pagehide` 에서 자동 재전송합니다. `flushOnHide: true` 를 켜면 `pagehide`·`visibilitychange(hidden)` 시점에 현재 세션도 함께 flush 합니다.
+- `on: []` 빈 배열을 넘기면 자동 트리거를 완전히 끕니다. `AbortError`·`signal.aborted`·`opaque` 응답은 `5xx`로 간주하지 않습니다.
 
 ## 수동 다운로드 방식 (보조)
 
@@ -63,12 +65,15 @@ downloadSessionJson(recorder.stop());   // 2) 세션 JSON 다운로드 → 3) Re
 | `recorder.snapshot()` / `recorder.subscribe(fn)` | 현재 세션 스냅샷 / 새 이벤트마다 콜백 수신 |
 | `recorder.captureState(snapshot)` | 앱이 넘긴 화면 상태(`UiSnapshot`)의 Diff를 기록 |
 | `recorder.navigate(path)` / `recorder.recordError(error)` | SPA 라우트 / 사용자 정의 오류 기록 |
-| `maskSensitiveValue(value)` | 민감 키를 재귀적으로 `[REDACTED]` 처리 (`maskValue`는 별칭) |
-| `sanitizeBody(text)` / `stripSensitiveQuery(url)` | 요청·응답 본문 / URL 쿼리스트링 마스킹 |
-| `exportSessionJson(session)` | ReplayLens 업로드용 JSON 문자열 (`format: 'cs-replay-session'`) |
-| `sendSession(session, endpoint, options?)` | `navigator.sendBeacon` → `fetch(keepalive)` 으로 세션 JSON 자동 전송 (`Promise<boolean>`) |
+| `maskSensitiveValue(value)` | 민감 키를 재귀적으로 `[REDACTED]` 처리 (`maskValue`는 별칭, 이중 인코딩 JSON 내부 포함) |
+| `maskSensitiveText(text)` | 콘솔 문자열·에러 메시지/스택의 `key=value`·XML·`Bearer` 토큰 마스킹 |
+| `sanitizeBody(text)` / `stripSensitiveQuery(url)` | 요청·응답 본문(JSON·form-urlencoded·XML) / URL 쿼리스트링·hash 마스킹 (상대 URL 유지, 2KB 초과 JSON은 구조를 유지한 채 축소) |
+| `exportSessionJson(session)` / `exportSessionJsonCompact(session)` | ReplayLens 업로드용 JSON 문자열 (`format: 'cs-replay-session'`, pretty / 한 줄 compact) |
+| `sendSession(session, endpoint, options?)` | compact JSON 세션 자동 전송 (`Promise<boolean>`). 64KB 이하 `background` 면 `sendBeacon`, 그 외 `fetch` POST |
+| `enqueuePendingSession` / `readPendingSessions` / `flushPendingSessions` / `clearPendingSessions` | 전송 실패 세션 `localStorage` 보류 큐 |
 | `buildSessionExport(session)` | 내보내기 래퍼 객체 |
-| `downloadSessionJson(session, fileName?)` | 브라우저에서 세션 JSON 파일 다운로드 |
+| `downloadSessionJson(session, fileName?, exportedAt?, options?)` | 브라우저에서 세션 JSON 파일 다운로드. 인앱 브라우저·WebView는 `navigator.share` → 새 탭 → 클립보드 폴백 |
+| `isInAppBrowser(userAgent?)` | 카카오/인스타/네이버 인앱·iOS WKWebView·Android WebView 판별 |
 | `diffSnapshots(prev, next)` | 두 화면 스냅샷의 Diff 계산 |
 
 ### 옵션 (`RecorderOptions`)
@@ -82,13 +87,14 @@ downloadSessionJson(recorder.stop());   // 2) 세션 JSON 다운로드 → 3) Re
 | `captureNetwork` / `captureConsole` / `captureDom` / `captureRoutes` / `captureErrors` | 모두 `true` | 수집 항목별 on/off |
 | `mirrorConsole` | `true` | `false`면 콘솔로 다시 출력하지 않고 기록만 함 |
 | `maxBodyLength` / `maxEvents` | `2000` / `200` | 본문 최대 길이 / 링 버퍼에 유지할 최대 이벤트 수(초과 시 가장 오래된 이벤트부터 제거) |
-| `autoReport` | 꺼짐 | `{ on?, endpoint?, cooldownMs?, onCapture? }` — 장애 신호 발생 시 자동 캡처·전송 |
+| `autoReport` | 꺼짐 | `{ on?, endpoint?, cooldownMs?, onCapture?, onSendError?, flushOnHide? }` — 장애 신호 발생 시 자동 캡처·전송, 실패 시 보류 큐 재전송 |
 | `win` / `clock` | `window` / `performance.now` | 테스트용 주입 |
 
 ### 프라이버시
 
-- `type=password`, `data-sensitive`, 이름/`autocomplete` 패턴(`password, token, secret, card, phone, 주민, 비밀번호, 계좌 …`)이면 입력값을 `[REDACTED]`로 저장합니다.
-- JSON 요청/응답 본문과 URL 쿼리스트링도 같은 키 패턴으로 마스킹합니다.
+- `type=password/email/tel`, `data-sensitive`, 이름/`autocomplete` 패턴(`password, token, secret, card, phone, otp, one-time, cc-number, api_key, access_key, private_key, 주민, 비밀번호, 계좌, 카드 …`)이면 입력값을 `[REDACTED]`로 저장합니다.
+- JSON·form-urlencoded·XML 요청/응답 본문, URL 쿼리스트링·hash(`#access_token=…`), 이중 인코딩 JSON 내부, 콘솔 문자열·에러 메시지/스택까지 같은 규칙으로 마스킹합니다.
+- fetch 응답은 헤더 도착 즉시 반환하고 본문은 비동기로 읽어 SSE·스트리밍을 막지 않습니다. `Request` 객체·`FormData`(키/파일 메타)·주요 헤더(마스킹)도 기록합니다.
 - 마스킹은 **브라우저에서 수집 시점에** 수행되므로 내보내기 파일에 원문 비밀번호·토큰이 남지 않습니다.
 
 ## 개발

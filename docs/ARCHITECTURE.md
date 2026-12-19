@@ -84,7 +84,11 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 - `start()`에서 `window.fetch`, `XMLHttpRequest.prototype.open/send`, `console.error/warn`, `document`(또는 주입한 `root`)의 캡처 단계 `click`/`input`/`change`, `history.pushState/replaceState` + `popstate/hashchange`, `window`의 `error`/`unhandledrejection` 을 감싼다. 복원 함수를 스택에 쌓아 `stop()`에서 역순으로 되돌린다.
 - 모든 내부 핸들러는 `try/catch`로 감싼다. 수집기 오류가 서비스 오류가 되면 안 된다. 본문 읽기(`response.clone().text()`)가 실패해도 상태코드·시간은 남긴다.
-- **fetch 인터셉트 흐름**: 호출 즉시 `network` 이벤트를 만들고(진행 중), `options.transport ?? 원래 fetch` 로 전달한 뒤 응답 도착 시 `status`·`durationMs`·`responseBody` 를 같은 이벤트에 기록한다. 응답 본문은 `clone()`으로 읽어 앱의 스트림을 소비하지 않는다.
+- **fetch 인터셉트 흐름**: 호출 즉시 `network` 이벤트를 만들고(진행 중), `options.transport ?? 원래 fetch` 로 전달한 뒤 **응답 헤더 도착 즉시** `status`·`durationMs` 를 기록하고 Response 를 앱에 바로 반환한다. 본문은 `void response.clone().text().then(...)` 로 비동기로 읽어 같은 이벤트의 `responseBody` 를 채운다 — SSE(`text/event-stream`)·NDJSON·스트리밍·대용량 Content-Length·opaque 응답은 본문 읽기를 건너뛰므로 앱의 `await fetch()` 를 지연시키지 않는다.
+- **요청 상세**: `fetch(new Request(...))` 의 URL·메서드·본문(`input.clone().text()`, 비동기)·주요 헤더 허용 목록(`content-type, accept, authorization, x-api-key, idempotency-key …`, 민감 헤더 값은 `[REDACTED]`)을 기록한다. `FormData` 는 키/파일 메타만, `Blob`·`ArrayBuffer`·`ReadableStream` 은 타입·크기 요약만 직렬화한다. XHR `responseType: json/blob/arraybuffer` 는 `responseText` 접근 없이 안전하게 기록하고, 재사용 XHR 인스턴스에는 `loadend` 리스너를 한 번만 붙인다.
+- **진행 중 요청 추적·종료·재시작**: 진행 중 네트워크 요청을 별도 `Map` 에 유지해 링 버퍼에서 밀려난 뒤 응답이 와도 완료 이벤트를 버퍼에 재삽입한다. `stop()` 은 `isStarted()` 가드를 통해서 늦게 도착한 XHR `loadend`/fetch 본문이 반환된 세션을 바꾸지 못하게 하고, 깊은 복사·동결된 스냅샷을 돌려준다. `start()` 재시작은 이벤트·시퀀스·초기 상태·route·쿨다운을 완전히 초기화한다. SDK 산출물은 스키마 상한(`title` 240자, `appName` 120자, `events` 2000건, `screen` 120자, `path` 300자)으로 클램프한다.
+- **라우터 패치**: `history.pushState/replaceState` 복원은 identity 체크(`history.pushState === patchedPushState`)로 다른 라이브러리가 뒤에 감싼 래퍼를 지우지 않는다. 경로는 `pathname + search + hash` 로 기록하고 전체를 `try/catch` 로 감싼다.
+- **자동 캡처 오탐 방지**: `AbortError`·`signal.aborted`·`response.type === 'opaque'` 는 `5xx` 트리거에서 제외하고, XHR `abort` 는 `error:'aborted'` 로 기록하되 트리거하지 않는다. `autoReport.on: []` 로 자동 트리거를 모두 끌 수 있다.
 - `transport` 주입은 라이브 샌드박스의 핵심이다. 앱 코드는 실제 `fetch()` 를 호출하고, 리코더의 fetch 래퍼가 실제로 그 호출을 가로채며, 그 아래에서 가상 서버(`src/sandbox/transport.ts`)가 `setTimeout` 지연 후 진짜 `Response` 를 돌려준다. 따라서 “가짜 로그를 심는” 것이 아니라 SDK의 실제 수집 경로가 동작한다.
 - **입력 합치기**: 같은 필드에 0.8초 이내 연속 입력은 마지막 값으로 합쳐 타이핑 노이즈를 줄인다.
 - `captureState()` 는 동일 스냅샷을 무시하고, 첫 스냅샷은 `initialState` 로 고정(diff 빈 배열), 이후는 `diffSnapshots(prev, next)`.
@@ -93,17 +97,21 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
   - `'error'` — window `error`(uncaught)·`unhandledrejection`, `recordError()`, `Uncaught/Unhandled` 콘솔 오류
   - `'5xx'` — fetch/XHR 응답 `status ≥ 500` 또는 네트워크 오류(`status === 0`)
   - `'401'` — `status 401/403`
-  - 신호가 발생하면 `cooldownMs`(기본 10,000ms) 안에서 한 번만 `buildSession()` 스냅샷을 복제해 `tags` 에 `'auto-capture'` 를 붙이고 `onCapture(session)` 을 호출한다. `endpoint` 가 있으면 `sendSession()` 이 `exportSessionJson()` 페이로드를 `navigator.sendBeacon` → 불가 시 `fetch(..., { keepalive: true })` 로 POST 한다. 전송에는 패치 전 원래 fetch 를 사용해 자동 전송 자체가 다시 수집·트리거되지 않게 한다.
+  - 신호가 발생하면 `cooldownMs`(기본 10,000ms) 안에서 한 번만 `buildSession()` 스냅샷을 복제해 `tags` 에 `'auto-capture'` 를 붙이고 `onCapture(session)` 을 호출한다. `endpoint` 가 있으면 `sendSession()` 이 **compact JSON**(`exportSessionJsonCompact`)을 전송한다. 64KB(`BEACON_MAX_BYTES`) 이하이면서 `background: true`(페이지 이탈·`flushOnHide`)일 때만 `navigator.sendBeacon` 을 쓰고, 초과하거나 `sendBeacon` 이 `false`/미지원(일부 WebView)이면 `fetch` POST(64KB 이하는 `keepalive: true`, 예외로 실패하면 keepalive 없이 재시도)로 보낸다. 전송에는 패치 전 원래 fetch 를 사용해 자동 전송 자체가 다시 수집·트리거되지 않게 한다.
+  - **실패 보존**: 전송이 실패하면 `onSendError({ session, endpoint, reason })` 를 부르고 `localStorage` 보류 큐(`replaylens:pending-sessions:v1`, 최대 8건·512KB, `try/catch` 로 Private Mode/QuotaExceeded 방어)에 저장한다. 다음 `start()`, `online` 이벤트, `pagehide`/`visibilitychange(hidden)` 에서 자동 flush 한다(`flushOnHide: true` 면 현재 세션도 함께 전송).
+  - **수신 엔드포인트**: `functions/api/sessions.ts` 와 Vite dev/preview 미들웨어가 `POST /api/sessions`(스키마 검증 후 최근 10건 인메모리 보관, 201) 와 `GET /api/sessions`(최신순 목록)를 제공한다. 뷰어 라이브러리는 `sessions-client.ts` 로 이 목록을 불러와 ‘서버로 수신된 세션’에 표시한다(서버 재시작·아일랜드 변경 시 비워지는 인메모리 보관).
 
 ### 4.2 프라이버시 — 수집 시점 마스킹 (`packages/replay-lens-sdk/src/masking.ts`)
 
 | 대상 | 규칙 |
 | --- | --- |
-| 입력 요소 | `type=password`, `data-sensitive` 속성, 또는 `name/id/autocomplete` 가 민감 패턴(`pass, pwd, secret, token, auth, cookie, session, rrno, resident, ssn, card, cvc, account, phone, tel, mobile, birth, 주민, 비밀번호, 계좌, 카드`) → 값 `[REDACTED]` |
-| JSON 본문 | 키가 위 패턴에 맞으면 재귀적으로 `[REDACTED]` (예: `accessToken`, `refreshToken`, `password`, `phone`, `cardNumber`) |
-| URL | 쿼리스트링 키가 위 패턴이면 `[REDACTED]` 로 치환 |
-| 콘솔 인자 | `Error` 는 `Name: message`, 객체는 마스킹한 JSON 으로 직렬화 후 1,000자 컷 |
-| 본문 크기 | 요청/응답 본문 기본 2,000자 컷, 중첩 깊이 12 제한 |
+| 입력 요소 | `type=password/email/tel`, `data-sensitive` 속성, 또는 `name/id/autocomplete` 가 민감 패턴(`pass, pwd, secret, token, auth, cookie, session, rrno, resident, ssn, card, cvc, account, phone, tel, mobile, birth, otp, one-time, cc-number/csc/exp, api_key, access_key, private_key, 주민, 비밀번호, 계좌, 카드, 인증번호`) → 값 `[REDACTED]` (`token_type` 은 예외) |
+| JSON 본문 | 키가 위 패턴에 맞으면 재귀적으로 `[REDACTED]`. 문자열 값 안의 이중 인코딩 JSON·URL 인코딩 JSON 도 재귀적으로 마스킹 |
+| form-urlencoded 본문 | `URLSearchParams`/`application/x-www-form-urlencoded` 의 민감 키 값을 `[REDACTED]`(URL 인코딩) 로 치환 |
+| 비-JSON 본문 | XML `<password>…</password>` 등 민감 태그와 문자열 내 `key=value`·JSON 조각·`Bearer/Basic` 토큰을 치환 |
+| URL | 쿼리스트링과 hash(`#access_token=…`, `#/cb?token=…`) 의 민감 키를 `[REDACTED]` 로 치환. 상대 URL(`/api/me?token=…`)은 절대 URL 로 바꾸지 않고 원래 경로 유지 |
+| 콘솔 인자·에러 | 문자열 인자·`Error` 메시지·`window` error/unhandledrejection 메시지·스택·`recordError` 에도 민감 쿼리/토큰/`key=value` 치환을 적용 |
+| 본문 크기 | 요청/응답 본문 기본 2,000자 컷. JSON 은 문자열·컨테이너를 줄여 **JSON 구조와 `status` 같은 상태 키를 유지**한 채 축소하고, 불가능할 때만 말줄임 절단 |
 
 마스킹은 **브라우저에서 원본이 저장소·네트워크로 나가기 전에** 수행된다. `/api/diagnose`로 가는 데이터도 이미 마스킹된 세션이다. 내보내기 파일에도 원문 비밀번호·토큰이 남지 않는다(`sessions.test.ts`에서 검증).
 
@@ -122,7 +130,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 1. **`auth_failure`** — `status ∈ {401, 403}`. 쓰기 요청(POST/PUT/PATCH/DELETE) 401 이거나 세션 내 401이 2건 이상이면 `critical`, 그 외 `warning`. 응답의 `message`를 요약에 붙인다.
 2. **`server_error`** — `status ≥ 500`, `critical`.
 3. **`client_error`** — 401/403을 제외한 4xx, `warning`. 만료(410)·재고 부족(409)·중복 접수 같은 업무 규칙 거절을 담당.
-4. **`duplicate_request`** — `method + pathname + requestBody` 가 같은 요청을 시간순으로 묶어, **연속 간격이 1.5초(GET 0.8초)** 이내인 클러스터(2건 이상)를 하나의 finding으로 만든다. 마커는 두 번째 요청. 쓰기 요청은 `critical`, GET은 `warning`.
+4. **`duplicate_request`** — `method + pathname + (마스킹된) query string + requestBody` 가 같은 요청을 시간순으로 묶어, **연속 간격이 1.5초(GET 0.8초)** 이내인 클러스터(2건 이상)를 하나의 finding으로 만든다. 마커는 두 번째 요청. 쓰기 요청은 `critical`, GET은 `warning`. 쿼리스트링을 키에 포함해 `?q=a`→`?q=ab`, `?page=1`→`?page=2` 같은 검색·페이지네이션 GET 을 중복으로 오인하지 않는다.
    - GET 창을 0.8초로 짧게 둔 이유: 1.5초 주기 폴링/재조회를 중복으로 오인하지 않기 위해서다. 세션1에서 토큰 갱신 후 재조회(0.94초 간격)는 잡지 않았지만, 멀티탭 세션의 `/api/me` 401 2연타(250ms)는 잡는다.
    - `requestBody`를 키에 포함한 이유: 주문서 재발급(`{quoteId}` → `{quoteId, renew:true}`)처럼 같은 경로라도 의미가 다른 요청을 구분한다.
 5. **`network_delay`** — `durationMs ≥ 2000`. 4초 이상이거나 `status=0`(타임아웃·오류)이면 `critical`. 2초는 “사용자가 다시 누르기 시작하는” 실무 체감 기준으로 잡았다.
@@ -137,7 +145,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 
 ### 5.2 오탐 방지 요약
 
-- 반복 요청은 GET 0.8초 창 + 본문 해시 포함
+- 반복 요청은 GET 0.8초 창 + (마스킹된) 쿼리스트링·본문 포함 — 검색·페이지네이션 GET 오탐 방지
 - 상태 불일치는 “상태 키”와 “성공/대기/실패 값 분류”를 모두 만족해야 함. 단순 숫자·금액 필드는 대상이 아님
 - (b)는 완료 응답 이전부터 떠 있던 스냅샷이 응답 후에도 2.5초 이상 유지된 경우만
 - 성공 응답은 2xx이면서 본문에 완료 표시가 있는 경우만(예: `{"state":"PENDING"}` 202는 제외)
@@ -153,14 +161,15 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 ### 6.2 프롬프트 설계
 
 - 시스템 프롬프트(한국어)는 역할과 12개 원칙을 고정한다: 주어진 이벤트·findings 밖의 사실 금지, 존재하는 `eventId`만 참조, `csSummary`는 정확히 3줄의 비개발자 언어(401 → “로그인이 만료(401)”), headline 1문장, severity·confidence 기준, 재현 스텝 형식, 액션 우선순위·대상, 신호가 없으면 억지로 만들지 않기.
-- 사용자 프롬프트는 세션 메타·초기 화면·**규칙 엔진 findings(요약·근거·관련 이벤트)**·최근 최대 160개 이벤트를 압축해 담는다. 요청/응답 본문은 220~260자로 잘라 토큰을 아낀다.
+- 사용자 프롬프트는 세션 메타·초기 화면·**규칙 엔진 findings 상위 24건**(요약 600자·근거 800자·관련 이벤트 12개로 절단, 나머지는 개수만 표기)·최근 최대 160개 이벤트를 압축해 담는다. 요청/응답 본문은 220~260자로 자르고, 초기 화면 `fields` 는 1,200자·`flags` 는 400자로 절단한다. 전체 프롬프트는 문자 예산 **50,000자(`MAX_PROMPT_CHARS`)** 안에서 최신 이벤트부터 채우고, 예산을 넘으면 앞부분 이벤트를 생략했다고 명시한다(큰 세션에서 1MB+ 폭주 방지).
+- 코드 컨텍스트(`scenario-playbooks.ts`) 판별은 **호스트 또는 명시 태그(`sandbox:…`)** 만 사용한다. 외부 세션의 제목·시나리오에 ‘장바구니’ 같은 일반 단어가 있어도 샌드박스 코드 패치가 붙지 않는다.
 - 사용자 프롬프트에는 **[관련 클라이언트/핸들러 코드 컨텍스트]** 섹션이 함께 들어간다. `src/lib/scenario-playbooks.ts` 가 세션의 호스트·앱 이름으로 시나리오를 판별해 사전 세션 5종·라이브 샌드박스 3종의 실제 핸들러/클라이언트 코드 스니펫을 넣는다(샌드박스 3종은 `src/sandbox/SandboxRuntime.tsx` 의 실제 핸들러 코드 그대로). 외부 로그처럼 시나리오가 없으면 이 섹션에 "제공된 코드 컨텍스트 없음"을 명시한다.
 - 시스템 프롬프트 원칙 13~18은 실무 산출물 규칙을 고정한다: `fixPatch` 는 코드 컨텍스트가 있으면 그 파일·함수·변수를 그대로 사용한 Before/After TypeScript, `regressionTest` 는 관찰된 엔드포인트·상태코드로 재현되는 Vitest/Playwright 테스트 하나, `issueDraft` 는 110자 이내 제목·마크다운 본문·라벨 1~3개, `csReply` 는 고객에게 보낼 정중한 한국어(개발 용어·eventId·파일 경로 금지), `relatedEventIds` 는 실재 eventId만.
-- `generationConfig`: `responseMimeType: application/json`, `responseSchema`(DiagnosisCore 구조 + fixPatch·regressionTest·issueDraft·csReply), `temperature: 0.2`. `fixPatch.diff` 는 모델에게 받지 않고 서버가 `before`/`after` 에서 `createUnifiedDiff()` 로 계산한다.
+- `generationConfig`: `responseMimeType: application/json`, `responseSchema`(DiagnosisCore 구조 + fixPatch·regressionTest·issueDraft·csReply), `temperature: 0.2`, `maxOutputTokens: 8192`, `thinkingConfig: { thinkingBudget: 0 }`. `fixPatch.diff` 는 모델에게 받지 않고 서버가 `before`/`after` 에서 `createUnifiedDiff()` 로 계산한다.
 
 ### 6.3 검증·보정·폴백 체인
 
-1. HTTP 오류(400/401/403/429/5xx) → 사유별 폴백(`gemini_http_<status>`)
+1. HTTP 오류(400/401/403/413/429/5xx) → 상태·Gemini 오류 메시지를 구분해 사유별 폴백(`gemini_http_<status>`): 400 은 API 키 오류 문구가 있을 때만 키 확인을 안내하고, 413 은 요청 크기 초과, 429 는 한도로 안내한다. 응답의 `finishReason` 이 `MAX_TOKENS` 면 잘린 JSON 을 스키마 불일치로 오인하지 않고 별도 사유 `gemini_max_tokens` 로 안내한다.
 2. 응답 JSON 파싱 실패·빈 응답·`thought:true` 파트 제외 후 텍스트 없음 → 폴백
 3. JSON 추출(코드펜스·앞뒤 설명이 섞여도 복구) → `parseDiagnosisCandidate`:
    - `csSummary`가 4줄 이상이면 **앞 3줄만** 사용, 빈 줄 제거
@@ -224,7 +233,7 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
    │        ▼
    │  buildSession() 스냅샷 + tags 'auto-capture'
    │        ├─ onCapture(session)  → 샌드박스 배너·앱 내 토스트·백그라운드 처리
-   │        └─ endpoint 있으면 sendSession() → navigator.sendBeacon → fetch keepalive
+   │        └─ endpoint 있으면 sendSession() → compact JSON → (이탈 시≤64KB sendBeacon / 그 외 fetch POST) → 실패 시 localStorage 보류 큐 → start()·online·pagehide 재전송
    └─ 링 버퍼(maxEvents=200)로 최근 컨텍스트만 유지
 ```
 
@@ -237,14 +246,14 @@ Zod 스키마를 단일 소스로 두고 TypeScript 타입은 `z.infer`로 파�
 5. **업로드 로그 배열은 “최선 노력 변환”** — `timestamp`와 `level`(또는 `method+url`)이 없으면 무엇을 시점으로 삼을지 알 수 없어 명확한 오류를 반환한다. 클릭·스냅샷이 없는 로그는 네트워크·콘솔 규칙만 돌고, 상태 불일치는 신호가 없으면 생기지 않는다.
 6. **Zod + 폴백 체인** — Gemini 응답이 스키마를 어기면(예: CS 요약이 2줄) 억지로 채우지 않고 결정론적 폴백으로 간다. 사용자에게는 `warning`으로 이유를 보여 준다. 4줄 이상은 잘라 쓸 수 있는 초과 정보라 앞 3줄만 사용한다.
 7. **서버 상태 없음** — Pages Function은 들어온 세션을 처리해 바로 잊는다. 저장·계정·요금 문제가 없고, 세션 데이터가 서버에 남지 않는다. 대신 이력 관리·공유 링크는 범위 밖이다.
-8. **테스트 전략** — SDK·탐지기·폴백은 jsdom 단위 테스트(121개)로, 실제 브라우저 흐름(라이브 녹화→리플레이→진단, 자동 캡처, 다운로드, 업로드, 모바일, 콘솔 오류 0건)은 Playwright 스크립트(61개 체크)로 검증한다. 라이브 샌드박스는 실제 시간 지연(0.3~2.9초)을 쓰므로 단위 테스트 대신 E2E에서 검증한다.
+8. **테스트 전략** — SDK·탐지기·폴백·핸들러·임포트는 jsdom 단위 테스트(172개)로, 실제 브라우저 흐름(라이브 녹화→리플레이→진단, 자동 캡처, `/api/sessions` 수신 세션, 외부 로그 마스킹, 다운로드, 업로드, 모바일, 콘솔 오류 0건)은 Playwright 스크립트(71개 체크)로 검증한다. 라이브 샌드박스는 실제 시간 지연(0.3~2.9초)을 쓰므로 단위 테스트 대신 E2E에서 검증한다.
 9. **Node 22.14에서 jsdom `^29.1.1` 고정** — 현재 실행 환경 호환성 때문에 devDependency 버전을 고정했다.
 10. **수정 패치는 "제안"이고 적용은 사람이 한다** — 자동으로 코드를 고치지 않는다. Before/After 와 계산된 Unified Diff, 관련 이벤트, 결정론적 회귀 테스트를 함께 보여 주어 적용 전에 검토하게 한다. 시나리오 3종(Checkout·멀티탭 어드민·장바구니)의 Before 코드는 데모 재현을 위해 샌드박스에 일부러 남긴 버그 코드를 그대로 문맥으로 쓰고, 실제 수정 예시는 After 코드로 보여 준다.
 11. **GitHub Issue 링크는 새 창으로만 연다** — 토큰·권한 없이 `issues/new?...` URL 로 열기만 하므로 이슈 생성 권한을 앱에 위임하지 않는다. 기본 대상 저장소는 이 프로젝트 저장소이고 입력창에서 외부 저장소로 바꿀 수 있다.
 
 ## 9. 한계와 다음 단계
 
-- 리코더 SDK는 아직 앱 번들에 직접 import하는 형태다. 실제 서비스 도입 시에는 별도 패키지(`@replaylens/recorder`)로 빌드하고 세션을 전송할 `POST /api/sessions`(저장소 포함)가 추가로 필요하다.
+- 리코더 SDK는 독립 패키지(`packages/replay-lens-sdk`)로 빌드해 쓸 수 있다. 세션 수신은 `POST /api/sessions`(Cloudflare Pages Function + Vite 미들웨어)가 제공하지만 최근 10건 **인메모리** 보관이므로, 운영에서 영구 보관·다중 인스턴스 공유가 필요하면 R2/D1/KV 같은 저장소와 인증을 추가해야 한다.
 - 탐지 임계값(2초, 1.5초, 0.8초, 2.5초)은 사전 녹화 세션과 샌드박스를 기준으로 정했다. 실제 트래픽이 쌓이면 오탐/미탐을 보고 세션 유형별로 조정하는 것이 좋다.
 - Gemini 무료 티어 한도(429)에 걸리면 폴백 진단으로 자동 전환된다. 여러 건을 연속 진단하는 운영 도구로 확장할 때는 서버 측 결과 캐시·요청 큐가 필요하다.
 - 상태 불일치 탐지는 “상태 키 값 분류”라는 휴리스틱에 의존한다. 앱이 화면 상태를 표준화된 키(예: `status: 'PENDING' | 'PAID' | 'FAILED'`)로 넘기면 탐지 정확도가 더 올라간다.

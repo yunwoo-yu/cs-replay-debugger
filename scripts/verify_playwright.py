@@ -8,13 +8,15 @@ ReplayLens 브라우저 E2E 검증 + 스크린샷 촬영 스크립트.
 
 검증 항목:
   1) 라이브러리에 사전 녹화 세션 5종 표시
+  1-2) POST /api/sessions 수신 → 라이브러리 '서버로 수신된 세션' 새로고침·열기 → captureState 없는 외부 세션 안내(경로는 route 기준)
   2) 헤더 'SDK 연동' 모달 열림 → 3줄 연동 코드 원클릭 복사 → 닫기
   3) 세션 열기 → 리플레이 워크스페이스 + 결정론적 AI 진단 + 마커 점프
   3-2) AI 진단 탭(요약·원인 | 패치·테스트 | 이슈·CS 회신): 수정 패치 Diff·회귀 테스트·원클릭 복사 ·
        GitHub Issue 초안 복사/대상 저장소 URL 입력/새 창 링크(issues/new?title=...&body=...) · CS 회신 문안 복사
+  3-3) GitHub Issue URL 6KB 이하 안전 절단 + '이슈 초안 복사' 안내
   4) 라이브 샌드박스 3종(Checkout 결제 플로우·멀티탭 어드민·장바구니 주문): 실제 클릭/입력/fetch → SDK 실시간 녹화 → 리플레이 → 규칙 엔진 마커
      + 라이브 세션도 실제 샌드박스 핸들러 코드 기준 패치·테스트 생성 + 장애 발생 시 자동 캡처(autoReport) 토글·배너·전환
-  5) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단
+  5) 외부 JSON 로그 파일 업로드(드래그&드롭과 같은 핸들러) → 세션 변환 → 진단 (민감값 SDK 마스킹 확인 포함)
   6) SDK 모달의 '세션 JSON 업로드' 버튼 → 파일 선택 → 리플레이·진단 연결
   7) 리포트 Markdown/JSON 내보내기(다운로드) 동작 — 수정 패치·회귀 테스트·이슈 초안·CS 문안 포함
   8) 전 과정에서 브라우저 콘솔 에러 0건 · pageerror 0건
@@ -139,6 +141,64 @@ with sync_playwright() as p:
     page.wait_for_timeout(150)
     check("SDK 모달 닫기", page.locator("[data-testid='sdk-modal']").count() == 0)
 
+    # 1-3) SDK autoReport 수신 API — POST /api/sessions → 수신 세션 목록 → 열기 --------
+    received_session = {
+        "id": "e2e-received-no-state",
+        "title": "E2E 수신 세션 (화면 스냅샷 없음)",
+        "appName": "E2E Shop",
+        "category": "라이브 녹화",
+        "tags": ["live-recording"],
+        "scenario": "SDK autoReport 로 자동 수신된 테스트 세션입니다.",
+        "startedAt": "2026-12-20T00:00:00.000Z",
+        "durationMs": 1400,
+        "env": {"url": "https://shop.example.com/", "browser": "Chrome", "source": "live"},
+        "initialState": {"screen": "(초기화 전)", "path": "/", "fields": {}, "flags": []},
+        "events": [
+            {"id": "ev-001", "t": 100, "type": "route", "path": "/checkout"},
+            {"id": "ev-002", "t": 400, "type": "network", "method": "GET", "url": "https://shop.example.com/api/orders?token=%5BREDACTED%5D", "status": 401, "durationMs": 120, "responseBody": '{"error":"TOKEN_EXPIRED"}'},
+            {"id": "ev-003", "t": 800, "type": "route", "path": "/done"},
+            {"id": "ev-004", "t": 1200, "type": "network", "method": "POST", "url": "https://shop.example.com/api/orders", "status": 500, "durationMs": 200, "responseBody": '{"error":"PG_INTERNAL"}'},
+        ],
+    }
+    post_res = page.request.post(
+        f"{BASE}/api/sessions",
+        data=json.dumps({"format": "cs-replay-session", "version": 1, "exportedAt": "2026-12-20T01:00:00.000Z", "session": received_session}),
+        headers={"content-type": "application/json"},
+    )
+    post_body = post_res.json()
+    check("POST /api/sessions 수신(201)", post_res.status == 201 and post_body.get("ok") is True, f"status={post_res.status} body={post_body}")
+    get_res = page.request.get(f"{BASE}/api/sessions")
+    get_body = get_res.json()
+    check(
+        "GET /api/sessions 최근 수신 세션 반환",
+        get_res.status == 200 and get_body.get("ok") is True and any(item.get("session", {}).get("id") == "e2e-received-no-state" for item in get_body.get("sessions", [])),
+    )
+    page.locator("[data-testid='refresh-received-sessions']").click()
+    page.wait_for_selector("[data-testid='received-session-card']", timeout=4000)
+    received_card = page.locator("[data-testid='received-session-card']").first
+    check("라이브러리 '서버로 수신된 세션' 카드 표시", "E2E 수신 세션" in received_card.inner_text(), received_card.inner_text().replace("\n", " ")[:80])
+    received_card.click()
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+    check("수신 세션 열기 + 제목", "E2E 수신 세션" in page.locator("[data-testid='session-title']").inner_text(), page.locator("[data-testid='session-title']").inner_text())
+    no_snapshot = page.locator("[data-testid='screen-preview-no-snapshot']")
+    check(
+        "captureState 없는 외부 세션: '(초기화 전)' 대신 안내 문구 표시",
+        no_snapshot.count() == 1
+        and "captureState" in no_snapshot.inner_text()
+        and page.locator("text=(초기화 전)").count() == 0,
+    )
+    # route 이벤트 시점(/done)으로 이동하면 프리뷰 경로가 route 기준으로 갱신된다
+    page.locator("#event-row-ev-003 button").click()
+    page.wait_for_timeout(350)
+    check("captureState 없는 세션: route 이벤트 기반 경로('/done') 표시", page.get_by_text("/done", exact=True).count() >= 1)
+    received_markers = " ".join(marker_labels(page))
+    check("수신 세션 규칙 엔진 마커(401·500)", "인증 실패 (401)" in received_markers and "서버 오류 (500)" in received_markers, received_markers[:100])
+    dismiss_notice(page)
+    page.get_by_role("button", name="세션 목록").click()
+    page.wait_for_timeout(300)
+    check("수신 세션에서 라이브러리로 복귀", page.locator("button[aria-label^='세션 열기']").count() == 5)
+
     # 2) 사전 녹화 세션 1 리플레이 -------------------------------------------
     cards.first.click()
     page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
@@ -211,11 +271,20 @@ with sync_playwright() as p:
         and page.locator("[data-testid='open-github-issue']").get_attribute("target") == "_blank",
         issue_href[:80],
     )
+    truncated_note = page.locator("[data-testid='issue-url-truncated-note']")
+    check(
+        "GitHub Issue URL 6KB 이하 안전 절단 + '이슈 초안 복사' 안내",
+        len(issue_href) <= 6000
+        and truncated_note.count() == 1
+        and "이슈 초안 복사" in truncated_note.inner_text()
+        and "body=" in issue_href,
+        f"url_len={len(issue_href)}",
+    )
     repo_input = page.locator("[data-testid='issue-repo-input']")
     repo_input.fill("https://github.com/acme/web-app")
     page.wait_for_timeout(160)
     issue_href2 = page.locator("[data-testid='open-github-issue']").get_attribute("href") or ""
-    check("외부 저장소 URL 입력 시 이슈 링크 갱신", issue_href2.startswith("https://github.com/acme/web-app/issues/new?"), issue_href2[:70])
+    check("외부 저장소 URL 입력 시 이슈 링크 갱신", issue_href2.startswith("https://github.com/acme/web-app/issues/new?") and len(issue_href2) <= 6000, issue_href2[:70])
     repo_input.fill("https://github.com/yunwoo-yu/cs-replay-debugger")
     page.wait_for_timeout(120)
     page.locator("[data-testid='copy-issue-draft']").click()
@@ -433,6 +502,42 @@ with sync_playwright() as p:
         page.locator("[data-testid='session-title']").inner_text(),
     )
     dismiss_notice(page)
+
+    # 6-3) 외부 로그 임포트 시 민감정보 SDK 마스킹 (URL·요청/응답 본문·콘솔 문자열) -------------
+    page.get_by_role("button", name="장애 세션 라이브러리").click()
+    page.wait_for_timeout(250)
+    sensitive_log = json.dumps([
+        {
+            "timestamp": "2026-12-19T10:00:00.100+09:00",
+            "level": "info",
+            "method": "POST",
+            "url": "/api/login?token=SECRET",
+            "status": 401,
+            "durationMs": 120,
+            "requestBody": "password=hunter2&amount=1000",
+            "responseBody": '{"password":"hunter2","apiKey":"K-123","ok":false}',
+        },
+        {"timestamp": "2026-12-19T10:00:00.400+09:00", "level": "error", "message": "GET /api/me?token=SECRET failed"},
+    ]).encode("utf-8")
+    page.locator("[data-testid='file-input']").set_input_files(
+        {"name": "sensitive-log.json", "mimeType": "application/json", "buffer": sensitive_log}
+    )
+    page.wait_for_selector("[data-testid='replay-workspace']", timeout=8000)
+    wait_diagnosis(page)
+    page.locator("#event-row-log-001 button").click()
+    page.wait_for_timeout(300)
+    workspace_text = page.locator("[data-testid='replay-workspace']").inner_text()
+    check(
+        "외부 로그 민감값 마스킹(URL·본문·콘솔) — SECRET/hunter2/K-123 미노출 + [REDACTED] 표시",
+        "SECRET" not in workspace_text
+        and "hunter2" not in workspace_text
+        and "K-123" not in workspace_text
+        and "[REDACTED]" in workspace_text
+        and "민감정보는 리코더 단계에서 [REDACTED] 로 마스킹" in workspace_text,
+    )
+    dismiss_notice(page)
+    page.get_by_role("button", name="장애 세션 라이브러리").click()
+    page.wait_for_timeout(250)
 
     # 7) 모바일 레이아웃 -----------------------------------------------------
     mctx = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=1, locale="ko-KR")
